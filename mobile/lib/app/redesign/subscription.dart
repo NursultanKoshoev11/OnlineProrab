@@ -166,6 +166,8 @@ class _SubscriptionScreenState extends State<_SubscriptionScreen>
           ),
           const SizedBox(height: 18),
           _buildCurrentSubscriptionCard(),
+          const SizedBox(height: 14),
+          _buildPaymentActions(),
           if (widget.requiredRenewal &&
               (widget.onSignOut != null || widget.onDeleteAccount != null)) ...[
             const SizedBox(height: 18),
@@ -173,6 +175,58 @@ class _SubscriptionScreenState extends State<_SubscriptionScreen>
           ],
         ],
       ),
+    );
+  }
+
+  Future<void> _openBilling() async {
+    try {
+      final opened = await launchUrl(
+        Uri.parse(AppConfig.billingUrl),
+        mode: LaunchMode.externalApplication,
+      );
+      if (!opened && mounted) {
+        _toast(context, 'Не удалось открыть страницу оплаты.');
+      }
+    } catch (_) {
+      if (mounted) _toast(context, 'Не удалось открыть страницу оплаты.');
+    }
+  }
+
+  /// An expired account used to be offered only sign-out and deletion. Payment
+  /// happens on the website, and support has to stay reachable precisely when
+  /// the plan has lapsed.
+  Widget _buildPaymentActions() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FilledButton.icon(
+          onPressed: _openBilling,
+          icon: const Icon(Icons.credit_card_rounded, size: 18),
+          label: Text(
+            _currentStatus == 'active'
+                ? 'Продлить подписку'
+                : 'Оплатить подписку',
+          ),
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: () {
+            Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => _SupportScreen(apiClient: widget.apiClient),
+              ),
+            );
+          },
+          icon: const Icon(Icons.support_agent_rounded, size: 18),
+          label: const Text('Написать в поддержку'),
+        ),
+        const SizedBox(height: 6),
+        const Text(
+          'Оплата проходит на сайте stroy.com.kg: вход по номеру телефона, '
+          'оплата картой или через банковское приложение.',
+          style: TextStyle(color: _muted, fontSize: 11, height: 1.4),
+        ),
+      ],
     );
   }
 

@@ -106,12 +106,12 @@ func SubscriptionCheckout(w http.ResponseWriter, r *http.Request) {
 	request.BillingPeriod = strings.TrimSpace(request.BillingPeriod)
 	request.IdempotencyKey = strings.TrimSpace(request.IdempotencyKey)
 	if len(request.IdempotencyKey) < 16 || len(request.IdempotencyKey) > 64 || !safeIdempotencyKey(request.IdempotencyKey) {
-		Error(w, http.StatusBadRequest, "invalid idempotency key")
+		Error(w, http.StatusBadRequest, "Некорректный ключ платежа. Обновите страницу и попробуйте снова.")
 		return
 	}
 	plan, err := planByCode(request.PlanID)
 	if err != nil || plan.ID == "trial" {
-		Error(w, http.StatusBadRequest, "select a paid subscription plan")
+		Error(w, http.StatusBadRequest, "Выберите платный тариф.")
 		return
 	}
 	if productionOBankSandboxMode() && (plan.ID != "standard" || request.BillingPeriod != "month") {
@@ -136,12 +136,12 @@ func SubscriptionCheckout(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		switch {
 		case errors.Is(err, errCheckoutExists):
-			Error(w, http.StatusConflict, "finish or wait for the existing payment before selecting another plan")
+			Error(w, http.StatusConflict, "Уже начат платёж по другому тарифу. Завершите его или отмените, чтобы выбрать другой.")
 		case errors.Is(err, errCheckoutState):
-			Error(w, http.StatusConflict, "this checkout is no longer payable; start a new checkout")
+			Error(w, http.StatusConflict, "Этот платёж больше нельзя оплатить. Начните новый.")
 		default:
 			log.Printf("subscription checkout reservation failed: %v", err)
-			Error(w, http.StatusInternalServerError, "could not start checkout")
+			Error(w, http.StatusInternalServerError, "Не удалось начать оплату. Попробуйте позже.")
 		}
 		return
 	}
@@ -150,7 +150,7 @@ func SubscriptionCheckout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if order.Status == "canceled" {
-		Error(w, http.StatusConflict, "this checkout was canceled; start a new checkout")
+		Error(w, http.StatusConflict, "Этот платёж отменён. Начните новый.")
 		return
 	}
 	if order.PaymentURL == "" {
@@ -159,9 +159,9 @@ func SubscriptionCheckout(w http.ResponseWriter, r *http.Request) {
 			switch {
 			case errors.Is(err, errOBankInvoiceCreate):
 				log.Printf("O!Dengi invoice creation failed order_id=%s: %v", order.OrderID, err)
-				Error(w, http.StatusBadGateway, "the bank could not create a payment invoice; retry this checkout")
+				Error(w, http.StatusBadGateway, "Банк не смог создать счёт. Повторите оплату.")
 			case errors.Is(err, errCheckoutState):
-				Error(w, http.StatusConflict, "this checkout is no longer payable; start a new checkout")
+				Error(w, http.StatusConflict, "Этот платёж больше нельзя оплатить. Начните новый.")
 			default:
 				log.Printf("O!Dengi invoice save failed order_id=%s: %v", order.OrderID, err)
 				Error(w, http.StatusServiceUnavailable, "the payment invoice could not be saved")

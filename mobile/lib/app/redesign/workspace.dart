@@ -19,12 +19,15 @@ class _ProjectWorkspaceState extends State<_ProjectWorkspace> {
   int _tab = 0;
   int _loadGeneration = 0;
   bool _loading = true;
+  Map<String, double> _costTotals = const {};
+  bool _costsTruncated = false;
   List<String> _sectionErrors = const [];
   List<RemoteCostItem> _costs = const [];
   List<RemoteProjectFile> _files = const [];
   List<RemoteProjectMember> _members = const [];
   RemoteProject? _project;
   StreamSubscription<RealtimeEvent>? _realtimeSubscription;
+  StreamSubscription<void>? _reconnectSubscription;
   Timer? _realtimeReloadDebounce;
 
   RemoteProject get _currentProject => _project ?? widget.project;
@@ -57,6 +60,10 @@ class _ProjectWorkspaceState extends State<_ProjectWorkspace> {
     _realtimeSubscription = widget.deps.realtimeService.events
         .where((event) => event.projectId == _currentProject.id)
         .listen((_) => _scheduleRealtimeReload());
+    // Missed events are not replayed, so a reconnect has to reload.
+    _reconnectSubscription = widget.deps.realtimeService.reconnected.listen(
+      (_) => _scheduleRealtimeReload(),
+    );
     _load(showSpinner: true);
   }
 
@@ -64,6 +71,7 @@ class _ProjectWorkspaceState extends State<_ProjectWorkspace> {
   void dispose() {
     _realtimeReloadDebounce?.cancel();
     _realtimeSubscription?.cancel();
+    _reconnectSubscription?.cancel();
     super.dispose();
   }
 
@@ -83,6 +91,8 @@ class _ProjectWorkspaceState extends State<_ProjectWorkspace> {
 
     final latestProject = <RemoteProject>[];
     final costs = List<RemoteCostItem>.of(_costs);
+    var totals = _costTotals;
+    var truncated = _costsTruncated;
     final files = List<RemoteProjectFile>.of(_files);
     final members = List<RemoteProjectMember>.of(_members);
     final errors = <String>[];
@@ -101,11 +111,13 @@ class _ProjectWorkspaceState extends State<_ProjectWorkspace> {
       ),
       _loadSection(
         label: 'Расходы',
-        load: () => widget.deps.costItemRepository.list(projectId),
+        load: () => widget.deps.costItemRepository.listPage(projectId),
         assign: (value) {
           costs
             ..clear()
-            ..addAll(value);
+            ..addAll(value.items);
+          totals = value.totals;
+          truncated = value.hasMore;
         },
         errors: errors,
       ),
@@ -135,6 +147,8 @@ class _ProjectWorkspaceState extends State<_ProjectWorkspace> {
     setState(() {
       if (latestProject.isNotEmpty) _project = latestProject.single;
       _costs = costs;
+      _costTotals = totals;
+      _costsTruncated = truncated;
       _files = files;
       _members = members;
       _sectionErrors = errors;
@@ -201,6 +215,8 @@ class _ProjectWorkspaceState extends State<_ProjectWorkspace> {
                       _OverviewTab(
                         project: _currentProject,
                         costs: _costs,
+                        serverTotals: _costTotals,
+                        costsTruncated: _costsTruncated,
                         members: _members,
                         openTab: (index) => setState(() => _tab = index),
                         onOpenTeam: _openTeam,

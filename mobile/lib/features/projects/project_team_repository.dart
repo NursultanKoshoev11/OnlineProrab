@@ -73,6 +73,31 @@ class IncomingProjectInvite {
   }
 }
 
+/// An invitation the project has sent and nobody has answered yet. It holds a
+/// place in the owner's plan until it is accepted, declined or cancelled.
+class PendingProjectInvite {
+  const PendingProjectInvite({
+    required this.id,
+    required this.phone,
+    required this.role,
+    required this.expiresAt,
+  });
+
+  final String id;
+  final String phone;
+  final String role;
+  final String expiresAt;
+
+  factory PendingProjectInvite.fromJson(Map<String, dynamic> json) {
+    return PendingProjectInvite(
+      id: json['id']?.toString() ?? '',
+      phone: json['phone']?.toString() ?? '',
+      role: json['role']?.toString() ?? 'viewer',
+      expiresAt: json['expires_at']?.toString() ?? '',
+    );
+  }
+}
+
 class ProjectTeamRepository {
   const ProjectTeamRepository({required ApiClient apiClient})
     : _apiClient = apiClient;
@@ -127,6 +152,25 @@ class ProjectTeamRepository {
 
   Future<void> declineIncomingInvite(String inviteId) async {
     await _apiClient.postJson('/api/v1/project-invites/incoming/decline', {
+      'invite_id': inviteId,
+    });
+  }
+
+  Future<List<PendingProjectInvite>> listPendingInvites(
+    String projectId,
+  ) async {
+    final data = await _apiClient.getJson('/api/v1/project-invites/pending', {
+      'project_id': projectId,
+    });
+    return _asList(data)
+        .whereType<Map<String, dynamic>>()
+        .map(PendingProjectInvite.fromJson)
+        .where((invite) => invite.id.isNotEmpty)
+        .toList();
+  }
+
+  Future<void> cancelInvite(String inviteId) async {
+    await _apiClient.postJson('/api/v1/project-invites/cancel', {
       'invite_id': inviteId,
     });
   }

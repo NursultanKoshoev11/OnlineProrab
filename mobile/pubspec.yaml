@@ -42,7 +42,10 @@ flutter:
     - assets/branding/stroy_icon.png
     - assets/branding/stroy-mobile-icon-v3.png
     - assets/branding/stroy-launcher-icon-v3.png
-    - assets/fonts/DejaVuSans.ttf
+    # Noto Sans (OFL, licence in NotoSans-OFL.txt): the previous subset held
+    # 137 characters, so Kyrgyz letters and / % ? « » vanished from the PDF.
+    - assets/fonts/NotoSans-Regular.ttf
+    - assets/fonts/NotoSans-OFL.txt
 
 flutter_launcher_icons:
   android: launcher_icon

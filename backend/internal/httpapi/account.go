@@ -48,8 +48,8 @@ func DeleteAccount(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback(ctx)
 
-	var lockedUserID string
-	if err := tx.QueryRow(ctx, `SELECT id::text FROM users WHERE id = $1 FOR UPDATE`, userID).Scan(&lockedUserID); err != nil {
+	var lockedUserID, lockedPhone string
+	if err := tx.QueryRow(ctx, `SELECT id::text, phone FROM users WHERE id = $1 FOR UPDATE`, userID).Scan(&lockedUserID, &lockedPhone); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			Error(w, http.StatusNotFound, "account not found")
 			return
@@ -62,6 +62,19 @@ func DeleteAccount(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		slog.Error("project_handover_failed", "request_id", requestIDFromContext(r.Context()), "error", err)
 		Error(w, http.StatusInternalServerError, "failed to hand over shared projects")
+		return
+	}
+
+	// Invitations are addressed to a phone number and carry no foreign key to
+	// the account, so without this a deleted number that registered again was
+	// silently put back into the projects it had been invited to.
+	if _, err := tx.Exec(ctx, `
+		UPDATE project_invites
+		SET revoked_at = now()
+		WHERE phone = $1 AND accepted_at IS NULL AND revoked_at IS NULL
+	`, lockedPhone); err != nil {
+		slog.Error("pending_invite_cleanup_failed", "request_id", requestIDFromContext(r.Context()), "error", err)
+		Error(w, http.StatusInternalServerError, "failed to close pending invitations")
 		return
 	}
 

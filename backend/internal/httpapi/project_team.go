@@ -153,13 +153,23 @@ func CreateProjectInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	guardTx, err := appState.DB.Pool.Begin(ctx)
+	token, err := newProjectInviteToken()
 	if err != nil {
-		Error(w, http.StatusInternalServerError, "failed to start subscription check")
+		Error(w, http.StatusInternalServerError, "failed to create invitation")
 		return
 	}
-	if err := ensureProjectMemberCapacity(ctx, guardTx, req.ProjectID, req.Phone); err != nil {
-		_ = guardTx.Rollback(ctx)
+
+	// The capacity check, the replacement of a previous invitation and the new
+	// row share one transaction: the plan limit used to be checked under a lock
+	// that was released before the insert, so two invitations sent at the same
+	// moment could both pass it.
+	tx, err := appState.DB.Pool.Begin(ctx)
+	if err != nil {
+		Error(w, http.StatusInternalServerError, "failed to start invitation")
+		return
+	}
+	defer tx.Rollback(ctx)
+	if err := ensureProjectMemberCapacity(ctx, tx, req.ProjectID, req.Phone); err != nil {
 		if status, message, ok := subscriptionHTTPError(err); ok {
 			Error(w, status, message)
 			return
@@ -167,31 +177,23 @@ func CreateProjectInvite(w http.ResponseWriter, r *http.Request) {
 		Error(w, http.StatusInternalServerError, "failed to enforce subscription limits")
 		return
 	}
-	if err := guardTx.Commit(ctx); err != nil {
-		Error(w, http.StatusInternalServerError, "failed to finish subscription check")
-		return
-	}
-
-	token, err := newProjectInviteToken()
-	if err != nil {
-		Error(w, http.StatusInternalServerError, "failed to create invitation")
-		return
-	}
-	_, err = appState.DB.Pool.Exec(ctx, `
+	if _, err = tx.Exec(ctx, `
 		UPDATE project_invites
 		SET revoked_at = now()
 		WHERE project_id = $1 AND phone = $2 AND accepted_at IS NULL AND revoked_at IS NULL
-	`, req.ProjectID, req.Phone)
-	if err != nil {
+	`, req.ProjectID, req.Phone); err != nil {
 		Error(w, http.StatusInternalServerError, "failed to replace previous invitation")
 		return
 	}
-	_, err = appState.DB.Pool.Exec(ctx, `
+	if _, err = tx.Exec(ctx, `
 		INSERT INTO project_invites (project_id, invited_by, phone, role, token_hash, expires_at)
 		VALUES ($1, $2, $3, $4, $5, $6)
-	`, req.ProjectID, actorID, req.Phone, req.Role, hashProjectInviteToken(token), time.Now().UTC().Add(projectInviteTTL))
-	if err != nil {
+	`, req.ProjectID, actorID, req.Phone, req.Role, hashProjectInviteToken(token), time.Now().UTC().Add(projectInviteTTL)); err != nil {
 		Error(w, http.StatusInternalServerError, "failed to save invitation")
+		return
+	}
+	if err := tx.Commit(ctx); err != nil {
+		Error(w, http.StatusInternalServerError, "failed to finish invitation")
 		return
 	}
 

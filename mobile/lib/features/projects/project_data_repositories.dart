@@ -208,6 +208,22 @@ class RemoteAuditLog {
   );
 }
 
+/// One page of a project's expenses plus the totals the server computed over
+/// all of them, so a partially loaded list never understates the project.
+class RemoteCostItemPage {
+  const RemoteCostItemPage({
+    required this.items,
+    required this.totals,
+    required this.hasMore,
+    required this.totalCount,
+  });
+
+  final List<RemoteCostItem> items;
+  final Map<String, double> totals;
+  final bool hasMore;
+  final int totalCount;
+}
+
 class CostItemRepository {
   const CostItemRepository({required ApiClient apiClient})
     : _apiClient = apiClient;
@@ -221,6 +237,30 @@ class CostItemRepository {
         .map(RemoteCostItem.fromJson)
         .where((item) => item.id.isNotEmpty)
         .toList();
+  }
+
+  Future<RemoteCostItemPage> listPage(String projectId) async {
+    final data = await _apiClient.getCostItemsPage(projectId);
+    final rawItems = data['items'];
+    final items = (rawItems is List ? rawItems : const <dynamic>[])
+        .whereType<Map<String, dynamic>>()
+        .map(RemoteCostItem.fromJson)
+        .where((item) => item.id.isNotEmpty)
+        .toList();
+    final rawTotals = data['totals'];
+    final totals = <String, double>{};
+    if (rawTotals is Map) {
+      rawTotals.forEach((key, value) {
+        final amount = (value as num?)?.toDouble();
+        if (amount != null) totals[key.toString()] = amount;
+      });
+    }
+    return RemoteCostItemPage(
+      items: items,
+      totals: totals,
+      hasMore: data['has_more'] == true,
+      totalCount: (data['total_count'] as num?)?.toInt() ?? items.length,
+    );
   }
 
   Future<RemoteExpenseAiResult> searchWithAI({
