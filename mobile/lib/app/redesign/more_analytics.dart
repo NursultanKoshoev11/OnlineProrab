@@ -29,8 +29,7 @@ class _MoreTab extends StatelessWidget {
         _SectionCard(
           icon: Icons.groups_outlined,
           title: 'Команда',
-          subtitle:
-              '${members.length} ${_memberCountWord(members.length)}',
+          subtitle: '${members.length} ${_memberCountWord(members.length)}',
           onTap: onOpenTeam,
           action: onAddMember == null
               ? null

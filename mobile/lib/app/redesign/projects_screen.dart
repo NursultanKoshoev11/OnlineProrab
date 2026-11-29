@@ -14,6 +14,7 @@ class _ProjectsScreenState extends State<_ProjectsScreen> {
   final _search = TextEditingController();
   bool _showArchived = false;
   late Future<List<RemoteProject>> _future;
+
   /// The last list that loaded. A refresh keeps showing it, so a realtime
   /// event or a pull-to-refresh never blanks the screen under the user.
   List<RemoteProject>? _loaded;

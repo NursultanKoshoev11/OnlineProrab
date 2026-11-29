@@ -12,11 +12,17 @@ void main() {
 
     const storageFull =
         'Хранилище проекта заполнено (5 ГБ). Удалите ненужные файлы.';
-    expect(localizedApiError(const ApiException(413, storageFull)), storageFull);
+    expect(
+      localizedApiError(const ApiException(413, storageFull)),
+      storageFull,
+    );
 
     const memberLimit =
         'Достигнут лимит участников тарифа. Смените тариф, чтобы добавить больше людей. На пробном периоде участников добавить нельзя.';
-    expect(localizedApiError(const ApiException(403, memberLimit)), memberLimit);
+    expect(
+      localizedApiError(const ApiException(403, memberLimit)),
+      memberLimit,
+    );
   });
 
   test('a wrong login code is not reported as an expired session', () {
