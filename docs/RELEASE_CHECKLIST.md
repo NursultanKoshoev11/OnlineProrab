@@ -8,10 +8,15 @@ Run from `backend/`:
 
 ```bash
 go mod tidy
-go test ./...
+make test-db
 go vet ./...
 go build ./cmd/api
 ```
+
+`make test-db` starts a throwaway Postgres and runs the database-backed tests as
+well. Plain `go test ./...` without `TEST_DATABASE_URL` now fails instead of
+silently skipping the 38 tests that cover payments, trials, account deletion and
+the auth limits.
 
 Backend release gates:
 

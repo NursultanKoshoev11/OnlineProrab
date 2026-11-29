@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"fmt"
+	"github.com/NursultanKoshoev11/OnlineProrab/backend/internal/testsupport"
 	"os"
 	"sync"
 	"sync/atomic"
@@ -19,10 +20,7 @@ import (
 // database so payment tests run against the production table definitions.
 func openMigratedTestDB(t *testing.T) *database.DB {
 	t.Helper()
-	url := os.Getenv("TEST_DATABASE_URL")
-	if url == "" {
-		t.Skip("TEST_DATABASE_URL is not configured")
-	}
+	url := testsupport.DatabaseURL(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	adminDB, err := database.Open(ctx, url)

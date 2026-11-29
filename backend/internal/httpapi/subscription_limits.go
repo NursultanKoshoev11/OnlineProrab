@@ -180,8 +180,19 @@ func ensureInitialSubscription(ctx context.Context, db subscriptionQuerier, user
 }
 
 func ensureSubscription(ctx context.Context, db subscriptionQuerier, userID string, lock bool) (subscriptionState, error) {
-	if err := ensureInitialSubscription(ctx, db, userID); err != nil {
-		return subscriptionState{}, err
+	// Only an account without a subscription row needs the insert. Attempting
+	// it on every authenticated request left a dead tuple, a WAL record and a
+	// transaction id behind each time, for a table with one row per user.
+	var exists bool
+	if err := db.QueryRow(ctx, `
+        SELECT true FROM account_subscriptions WHERE user_id = $1
+    `, userID).Scan(&exists); err != nil {
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return subscriptionState{}, fmt.Errorf("load account subscription: %w", err)
+		}
+		if err := ensureInitialSubscription(ctx, db, userID); err != nil {
+			return subscriptionState{}, err
+		}
 	}
 
 	query := `
