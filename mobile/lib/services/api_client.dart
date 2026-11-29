@@ -265,23 +265,26 @@ class ApiClient {
     'receipt_file_id': ?receiptFileId,
   });
 
+  /// Sends only the fields the caller wants to change. Posting defaults for
+  /// the rest used to move a USD expense to KGS and erase its vendor whenever
+  /// someone fixed a typo in the title.
   Future<Map<String, dynamic>> updateCostItem({
     required String costItemId,
     required String title,
     required double amount,
     required String spentAt,
     String description = '',
-    String category = 'other',
-    String currency = 'KGS',
-    String vendor = '',
+    String? category,
+    String? currency,
+    String? vendor,
     String? receiptFileId,
   }) => patchJson('/api/v1/cost-items/${_segment(costItemId)}', {
     'title': title,
     'amount': amount,
     'description': description,
-    'category': category,
-    'currency': currency,
-    'vendor': vendor,
+    'category': ?category,
+    'currency': ?currency,
+    'vendor': ?vendor,
     'spent_at': spentAt,
     'receipt_file_id': ?receiptFileId,
   });

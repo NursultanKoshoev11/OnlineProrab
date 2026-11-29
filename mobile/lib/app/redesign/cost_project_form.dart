@@ -479,10 +479,18 @@ class _ProjectFormState extends State<_ProjectForm> {
 
   Future<void> _pickCover() async {
     try {
-      final selected = await FilePicker.pickFile(type: FileType.image);
+      // Picked through ImagePicker, which re-encodes to JPEG: the gallery hands
+      // out HEIC on iPhones (the server rejects it) and full-resolution photos
+      // that exceed the 10 MB upload limit.
+      final selected = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 2560,
+        maxHeight: 2560,
+        imageQuality: 85,
+      );
       if (!mounted || selected == null) return;
       final path = selected.path;
-      if (path == null || path.trim().isEmpty) {
+      if (path.trim().isEmpty) {
         setState(() => _error = 'Не удалось получить выбранное фото');
         return;
       }

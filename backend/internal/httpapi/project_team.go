@@ -348,7 +348,16 @@ func ProjectMember(w http.ResponseWriter, r *http.Request) {
 	actorID := userIDFromContext(r.Context())
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	if !canManageProject(ctx, actorID, projectID) {
+	// Anyone may leave a project they were invited into, whatever their role
+	// and whether or not the project is still active. Everything else needs
+	// management rights.
+	leavingThemselves := r.Method == http.MethodDelete && memberID == actorID
+	if leavingThemselves {
+		if !canAccessProject(ctx, actorID, projectID) {
+			Error(w, http.StatusForbidden, "project access required")
+			return
+		}
+	} else if !canManageProject(ctx, actorID, projectID) {
 		Error(w, http.StatusForbidden, "project management permission required")
 		return
 	}

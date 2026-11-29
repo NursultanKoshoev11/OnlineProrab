@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -32,6 +33,21 @@ type createCostItemRequest struct {
 	Vendor        string  `json:"vendor"`
 	ReceiptFileID string  `json:"receipt_file_id"`
 	SpentAt       string  `json:"spent_at"`
+}
+
+// updateCostItemRequest keeps every field optional so a PATCH changes only what
+// it carries. An absent field is nil and stays as stored; an empty string
+// clears the fields that may be empty.
+type updateCostItemRequest struct {
+	ProjectID     string   `json:"project_id"`
+	Title         *string  `json:"title"`
+	Description   *string  `json:"description"`
+	Category      *string  `json:"category"`
+	Amount        *float64 `json:"amount"`
+	Currency      *string  `json:"currency"`
+	Vendor        *string  `json:"vendor"`
+	ReceiptFileID *string  `json:"receipt_file_id"`
+	SpentAt       *string  `json:"spent_at"`
 }
 
 func CostItems(w http.ResponseWriter, r *http.Request) {
@@ -186,17 +202,13 @@ func createCostItem(w http.ResponseWriter, r *http.Request) {
 
 func updateCostItem(w http.ResponseWriter, r *http.Request, costItemID string) {
 	userID := userIDFromContext(r.Context())
-	var req createCostItemRequest
+	var req updateCostItemRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		Error(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
-	if err := normalizeCostItemUpdateRequest(&req); err != nil {
+	if err := normalizeCostItemPatch(&req); err != nil {
 		Error(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	if req.Title == "" || req.Amount < 0 {
-		Error(w, http.StatusBadRequest, "title and non-negative amount are required")
 		return
 	}
 
@@ -207,7 +219,7 @@ func updateCostItem(w http.ResponseWriter, r *http.Request, costItemID string) {
 		Error(w, http.StatusForbidden, "project contribution permission required")
 		return
 	}
-	if req.ReceiptFileID != "" && !receiptBelongsToProject(ctx, req.ReceiptFileID, projectID) {
+	if req.ReceiptFileID != nil && *req.ReceiptFileID != "" && !receiptBelongsToProject(ctx, *req.ReceiptFileID, projectID) {
 		Error(w, http.StatusBadRequest, "receipt_file_id must reference a receipt from this project")
 		return
 	}
@@ -215,9 +227,13 @@ func updateCostItem(w http.ResponseWriter, r *http.Request, costItemID string) {
 	var item CostItemDTO
 	err := appState.DB.Pool.QueryRow(ctx, `
 		UPDATE cost_items
-			SET title = $2, description = NULLIF($3, ''), category = $4, amount = $5, currency = $6,
-			    vendor = NULLIF($7, ''),
-			    receipt_file_id = COALESCE(NULLIF($8, '')::uuid, receipt_file_id),
+			SET title = COALESCE($2, title),
+			    description = CASE WHEN $3::text IS NULL THEN description ELSE NULLIF($3, '') END,
+			    category = COALESCE(NULLIF($4, ''), category),
+			    amount = COALESCE($5, amount),
+			    currency = COALESCE(NULLIF($6, ''), currency),
+			    vendor = CASE WHEN $7::text IS NULL THEN vendor ELSE NULLIF($7, '') END,
+			    receipt_file_id = CASE WHEN $8::text IS NULL THEN receipt_file_id ELSE NULLIF($8, '')::uuid END,
 			    spent_at = COALESCE(NULLIF($9, '')::date, spent_at), updated_at = now()
 			WHERE id = $1 AND deleted_at IS NULL
 			RETURNING id::text, project_id::text, title, COALESCE(description, ''), category, amount::float8, currency,
@@ -287,8 +303,47 @@ func normalizeCostItemRequest(req *createCostItemRequest) error {
 	return normalizeCostItemRequestWithDateFallback(req, true)
 }
 
-func normalizeCostItemUpdateRequest(req *createCostItemRequest) error {
-	return normalizeCostItemRequestWithDateFallback(req, false)
+// normalizeCostItemPatch validates the fields a PATCH actually carries. A
+// field the client leaves out keeps its stored value: an edit of the title must
+// not silently move the expense to another currency or drop its vendor.
+func normalizeCostItemPatch(req *updateCostItemRequest) error {
+	req.ProjectID = strings.TrimSpace(req.ProjectID)
+	trimOptional(req.Title)
+	trimOptional(req.Description)
+	trimOptional(req.Category)
+	trimOptional(req.Vendor)
+	trimOptional(req.ReceiptFileID)
+	trimOptional(req.SpentAt)
+	if req.Currency != nil {
+		*req.Currency = strings.ToUpper(strings.TrimSpace(*req.Currency))
+		if *req.Currency != "" {
+			if _, err := normalizeProjectCurrency(*req.Currency); err != nil {
+				return err
+			}
+		}
+	}
+	if req.Title != nil && *req.Title == "" {
+		return errors.New("title cannot be empty")
+	}
+	if req.Amount != nil {
+		if err := validateMoneyAmount(*req.Amount, "amount"); err != nil {
+			return err
+		}
+	}
+	if req.SpentAt != nil && *req.SpentAt != "" {
+		spentAt, err := normalizeISODate(*req.SpentAt, false, "spent_at")
+		if err != nil {
+			return err
+		}
+		*req.SpentAt = spentAt
+	}
+	return nil
+}
+
+func trimOptional(value *string) {
+	if value != nil {
+		*value = strings.TrimSpace(*value)
+	}
 }
 
 func normalizeCostItemRequestWithDateFallback(req *createCostItemRequest, fallbackToday bool) error {

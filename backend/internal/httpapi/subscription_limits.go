@@ -241,7 +241,7 @@ func subscriptionHTTPError(err error) (int, string, bool) {
 	case errors.Is(err, errProjectPlanLimit):
 		return http.StatusForbidden, "Достигнут лимит активных объектов тарифа. Архивируйте другой объект или смените тариф.", true
 	case errors.Is(err, errMemberPlanLimit):
-		return http.StatusForbidden, "participant limit reached for the current plan", true
+		return http.StatusForbidden, "Достигнут лимит участников тарифа. Смените тариф, чтобы добавить больше людей. На пробном периоде участников добавить нельзя.", true
 	default:
 		return 0, "", false
 	}

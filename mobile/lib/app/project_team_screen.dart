@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:online_prorab/app/online_prorab_theme.dart';
 import 'package:online_prorab/features/projects/project_team_repository.dart';
+import 'package:online_prorab/services/api_error_messages.dart';
 import 'package:online_prorab/services/realtime_service.dart';
 
 class ProjectTeamScreen extends StatefulWidget {
@@ -594,16 +595,8 @@ void _showTeamMessage(BuildContext context, String message) {
 }
 
 String _friendlyTeamError(Object? error) {
-  final text = error.toString();
-  if (text.contains('401')) return 'Сессия истекла. Войдите снова.';
-  if (text.contains('403')) return 'Недостаточно прав для управления командой.';
-  if (text.contains('404')) return 'Участник или проект не найден.';
-  if (text.contains('409')) return 'Пользователь уже добавлен или приглашён.';
-  if (text.contains('429')) {
-    return 'Слишком много приглашений за час. Попробуйте позже.';
-  }
-  if (text.contains('Connection refused') || text.contains('ApiException(0)')) {
-    return 'Не удалось подключиться к серверу.';
-  }
-  return text.replaceFirst('Exception: ', '');
+  // One mapping for the whole app: the backend's own Russian text explains
+  // which limit was reached, where a bare "403" used to claim the owner had
+  // no rights on their own project.
+  return localizedApiError(error);
 }

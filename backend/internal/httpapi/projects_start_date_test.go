@@ -116,21 +116,32 @@ func TestNormalizeCostItemRequest(t *testing.T) {
 	}
 }
 
-func TestPartialUpdateNormalizationPreservesMissingDates(t *testing.T) {
-	cost := createCostItemRequest{Title: "Материалы", Amount: 10}
-	if err := normalizeCostItemUpdateRequest(&cost); err != nil {
-		t.Fatalf("normalizeCostItemUpdateRequest returned error: %v", err)
+func TestPartialUpdateNormalizationKeepsOmittedFieldsUnset(t *testing.T) {
+	title := "Материалы"
+	cost := updateCostItemRequest{Title: &title}
+	if err := normalizeCostItemPatch(&cost); err != nil {
+		t.Fatalf("normalizeCostItemPatch returned error: %v", err)
 	}
-	if cost.SpentAt != "" {
-		t.Fatalf("missing cost date became %q; want empty for SQL COALESCE", cost.SpentAt)
+	// Everything the PATCH did not carry must stay nil so the SQL keeps the
+	// stored value: an edited title must not reset the currency or the vendor.
+	if cost.SpentAt != nil || cost.Currency != nil || cost.Category != nil || cost.Vendor != nil || cost.Amount != nil {
+		t.Fatalf("omitted cost fields were filled in: %+v", cost)
 	}
 
-	report := createDailyReportRequest{Summary: "Работы", WorkersCount: 1}
-	if err := normalizeDailyReportUpdateRequest(&report); err != nil {
-		t.Fatalf("normalizeDailyReportUpdateRequest returned error: %v", err)
+	report := updateDailyReportRequest{Summary: &title}
+	if err := normalizeDailyReportPatch(&report); err != nil {
+		t.Fatalf("normalizeDailyReportPatch returned error: %v", err)
 	}
-	if report.ReportDate != "" {
-		t.Fatalf("missing report date became %q; want empty for SQL COALESCE", report.ReportDate)
+	if report.ReportDate != nil || report.WorkersCount != nil || report.Issues != nil {
+		t.Fatalf("omitted report fields were filled in: %+v", report)
+	}
+
+	task := updateTaskRequest{Title: &title}
+	if err := normalizeTaskPatch(&task); err != nil {
+		t.Fatalf("normalizeTaskPatch returned error: %v", err)
+	}
+	if task.Status != nil || task.DueDate != nil || task.Description != nil {
+		t.Fatalf("omitted task fields were filled in: %+v", task)
 	}
 }
 

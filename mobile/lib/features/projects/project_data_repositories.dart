@@ -265,15 +265,17 @@ class CostItemRepository {
     return RemoteCostItem.fromJson(data);
   }
 
+  /// An omitted field keeps its stored value, so editing one field cannot
+  /// change the expense's currency, category or vendor.
   Future<RemoteCostItem> update({
     required String costItemId,
     required String title,
     required double amount,
     required String spentAt,
     String description = '',
-    String category = 'other',
-    String currency = 'KGS',
-    String vendor = '',
+    String? category,
+    String? currency,
+    String? vendor,
     String? receiptFileId,
   }) async {
     final data = await _apiClient.updateCostItem(

@@ -582,7 +582,10 @@ func expenseSearchTermMatches(text, term string) bool {
 	termRunes := []rune(term)
 	for _, suffix := range expenseSearchSuffixes {
 		suffixRunes := []rune(suffix)
-		if len(termRunes) <= len(suffixRunes)+3 || !strings.HasSuffix(term, suffix) {
+		// A stem of three letters is still specific enough to search for, and
+		// the shorter bound is what makes four-letter words like "окна" find
+		// "окно".
+		if len(termRunes)-len(suffixRunes) < 3 || !strings.HasSuffix(term, suffix) {
 			continue
 		}
 		stem := string(termRunes[:len(termRunes)-len(suffixRunes)])

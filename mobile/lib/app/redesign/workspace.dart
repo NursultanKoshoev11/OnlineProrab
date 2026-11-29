@@ -57,7 +57,7 @@ class _ProjectWorkspaceState extends State<_ProjectWorkspace> {
     _realtimeSubscription = widget.deps.realtimeService.events
         .where((event) => event.projectId == _currentProject.id)
         .listen((_) => _scheduleRealtimeReload());
-    _load();
+    _load(showSpinner: true);
   }
 
   @override
@@ -74,8 +74,11 @@ class _ProjectWorkspaceState extends State<_ProjectWorkspace> {
     });
   }
 
-  Future<void> _load() async {
-    if (mounted) setState(() => _loading = true);
+  /// Reloads the project's sections. [showSpinner] is for the very first load
+  /// only: replacing the screen with a spinner on every realtime event throws
+  /// away the open tab, the search text and the keyboard.
+  Future<void> _load({bool showSpinner = false}) async {
+    if (showSpinner && mounted) setState(() => _loading = true);
     final generation = ++_loadGeneration;
 
     final latestProject = <RemoteProject>[];

@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -26,6 +27,17 @@ type createDailyReportRequest struct {
 	Summary      string `json:"summary"`
 	WorkersCount int    `json:"workers_count"`
 	Issues       string `json:"issues"`
+}
+
+// updateDailyReportRequest keeps every field optional: an absent field stays as
+// stored, so correcting the summary cannot reset the worker count to zero or
+// erase the recorded issues.
+type updateDailyReportRequest struct {
+	ProjectID    string  `json:"project_id"`
+	ReportDate   *string `json:"report_date"`
+	Summary      *string `json:"summary"`
+	WorkersCount *int    `json:"workers_count"`
+	Issues       *string `json:"issues"`
 }
 
 func DailyReports(w http.ResponseWriter, r *http.Request) {
@@ -173,17 +185,13 @@ func createDailyReport(w http.ResponseWriter, r *http.Request) {
 
 func updateDailyReport(w http.ResponseWriter, r *http.Request, reportID string) {
 	userID := userIDFromContext(r.Context())
-	var req createDailyReportRequest
+	var req updateDailyReportRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		Error(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
-	if err := normalizeDailyReportUpdateRequest(&req); err != nil {
+	if err := normalizeDailyReportPatch(&req); err != nil {
 		Error(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	if req.Summary == "" || !isValidWorkersCount(req.WorkersCount) {
-		Error(w, http.StatusBadRequest, "summary and non-negative workers_count are required")
 		return
 	}
 
@@ -198,8 +206,11 @@ func updateDailyReport(w http.ResponseWriter, r *http.Request, reportID string) 
 	var item DailyReportDTO
 	err := appState.DB.Pool.QueryRow(ctx, `
 		UPDATE daily_reports
-		SET report_date = COALESCE(NULLIF($2, '')::date, report_date), summary = $3, workers_count = $4,
-		    issues = NULLIF($5, ''), updated_at = now()
+		SET report_date = COALESCE(NULLIF($2, '')::date, report_date),
+		    summary = COALESCE($3, summary),
+		    workers_count = COALESCE($4, workers_count),
+		    issues = CASE WHEN $5::text IS NULL THEN issues ELSE NULLIF($5, '') END,
+		    updated_at = now()
 		WHERE id = $1 AND deleted_at IS NULL
 		RETURNING id::text, project_id::text, report_date::text, summary, workers_count,
 		          COALESCE(issues, ''), created_at::text
@@ -267,8 +278,26 @@ func normalizeDailyReportRequest(req *createDailyReportRequest) error {
 	return normalizeDailyReportRequestWithDateFallback(req, true)
 }
 
-func normalizeDailyReportUpdateRequest(req *createDailyReportRequest) error {
-	return normalizeDailyReportRequestWithDateFallback(req, false)
+// normalizeDailyReportPatch validates only the fields a PATCH carries.
+func normalizeDailyReportPatch(req *updateDailyReportRequest) error {
+	req.ProjectID = strings.TrimSpace(req.ProjectID)
+	trimOptional(req.ReportDate)
+	trimOptional(req.Summary)
+	trimOptional(req.Issues)
+	if req.Summary != nil && *req.Summary == "" {
+		return errors.New("summary cannot be empty")
+	}
+	if req.WorkersCount != nil && !isValidWorkersCount(*req.WorkersCount) {
+		return errors.New("workers_count must be between 0 and 10000")
+	}
+	if req.ReportDate != nil && *req.ReportDate != "" {
+		reportDate, err := normalizeISODate(*req.ReportDate, false, "report_date")
+		if err != nil {
+			return err
+		}
+		*req.ReportDate = reportDate
+	}
+	return nil
 }
 
 func normalizeDailyReportRequestWithDateFallback(req *createDailyReportRequest, fallbackToday bool) error {

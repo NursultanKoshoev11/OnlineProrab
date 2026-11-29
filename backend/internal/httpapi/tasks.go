@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -24,6 +25,16 @@ type createTaskRequest struct {
 	Description string `json:"description"`
 	Status      string `json:"status"`
 	DueDate     string `json:"due_date"`
+}
+
+// updateTaskRequest keeps every field optional: an absent field stays as
+// stored, an empty string clears the fields that may be empty.
+type updateTaskRequest struct {
+	ProjectID   string  `json:"project_id"`
+	Title       *string `json:"title"`
+	Description *string `json:"description"`
+	Status      *string `json:"status"`
+	DueDate     *string `json:"due_date"`
 }
 
 func Tasks(w http.ResponseWriter, r *http.Request) {
@@ -149,21 +160,13 @@ func createTask(w http.ResponseWriter, r *http.Request) {
 
 func updateTask(w http.ResponseWriter, r *http.Request, taskID string) {
 	userID := userIDFromContext(r.Context())
-	var req createTaskRequest
+	var req updateTaskRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		Error(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
-	if err := normalizeTaskRequest(&req); err != nil {
+	if err := normalizeTaskPatch(&req); err != nil {
 		Error(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	if req.Title == "" {
-		Error(w, http.StatusBadRequest, "title is required")
-		return
-	}
-	if !isValidTaskStatus(req.Status) {
-		Error(w, http.StatusBadRequest, "invalid task status")
 		return
 	}
 
@@ -178,8 +181,11 @@ func updateTask(w http.ResponseWriter, r *http.Request, taskID string) {
 	var item TaskDTO
 	err := appState.DB.Pool.QueryRow(ctx, `
 		UPDATE tasks
-		SET title = $2, description = NULLIF($3, ''), status = $4,
-		    due_date = NULLIF($5, '')::date, updated_at = now()
+		SET title = COALESCE($2, title),
+		    description = CASE WHEN $3::text IS NULL THEN description ELSE NULLIF($3, '') END,
+		    status = COALESCE(NULLIF($4, ''), status),
+		    due_date = CASE WHEN $5::text IS NULL THEN due_date ELSE NULLIF($5, '')::date END,
+		    updated_at = now()
 		WHERE id = $1 AND deleted_at IS NULL
 		RETURNING id::text, project_id::text, title, COALESCE(description, ''), status,
 		          COALESCE(due_date::text, ''), created_at::text
@@ -241,6 +247,30 @@ func taskProjectID(ctx context.Context, taskID string) (string, bool) {
 
 func isValidTaskStatus(status string) bool {
 	return status == "open" || status == "in_progress" || status == "done" || status == "cancelled"
+}
+
+// normalizeTaskPatch validates only the fields a PATCH carries, so renaming a
+// task cannot reopen it or drop its deadline.
+func normalizeTaskPatch(req *updateTaskRequest) error {
+	req.ProjectID = strings.TrimSpace(req.ProjectID)
+	trimOptional(req.Title)
+	trimOptional(req.Description)
+	trimOptional(req.Status)
+	trimOptional(req.DueDate)
+	if req.Title != nil && *req.Title == "" {
+		return errors.New("title cannot be empty")
+	}
+	if req.Status != nil && *req.Status != "" && !isValidTaskStatus(*req.Status) {
+		return errors.New("invalid task status")
+	}
+	if req.DueDate != nil && *req.DueDate != "" {
+		date, err := normalizeISODate(*req.DueDate, false, "due_date")
+		if err != nil {
+			return err
+		}
+		*req.DueDate = date
+	}
+	return nil
 }
 
 func normalizeTaskRequest(req *createTaskRequest) error {
