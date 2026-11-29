@@ -2,6 +2,8 @@ package httpapi
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
@@ -105,15 +107,81 @@ func stagingTestPriceOverrideEnabled() bool {
 	return appState.IsStaging && appState.OBank.Enabled && appState.OBank.Test && appState.StagingTestPaymentPriceKGS > 0
 }
 
-func ensureSubscription(ctx context.Context, db subscriptionQuerier, userID string, lock bool) (subscriptionState, error) {
-	if _, err := db.Exec(ctx, `
+// trialPeriod is the length of the free trial granted once per phone number.
+const trialPeriod = 30 * 24 * time.Hour
+
+// hashTrialPhone keys the trial ledger by a peppered hash, so the ledger that
+// outlives a deleted account holds no readable phone number.
+func hashTrialPhone(phoneNumber string) string {
+	sum := sha256.Sum256([]byte("trial:" + normalizePhone(phoneNumber) + ":" + appState.JWTSecret))
+	return hex.EncodeToString(sum[:])
+}
+
+// recordTrialGrant claims the trial for a phone number. It reports false when
+// that number has already used its trial, including on an account that was
+// deleted in the meantime.
+func recordTrialGrant(ctx context.Context, db subscriptionQuerier, phoneNumber string) (bool, error) {
+	var claimed bool
+	err := db.QueryRow(ctx, `
+        INSERT INTO trial_grants (phone_hash)
+        VALUES ($1)
+        ON CONFLICT (phone_hash) DO NOTHING
+        RETURNING true
+    `, hashTrialPhone(phoneNumber)).Scan(&claimed)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("record trial grant: %w", err)
+	}
+	return claimed, nil
+}
+
+// ensureInitialSubscription creates the subscription row of an account that has
+// none. Exactly one concurrent caller wins the insert and then decides whether
+// the phone number is still entitled to a trial, so parallel first requests
+// cannot cost a legitimate new account its trial.
+func ensureInitialSubscription(ctx context.Context, db subscriptionQuerier, userID string) error {
+	var phoneNumber string
+	var createdAt time.Time
+	err := db.QueryRow(ctx, `
         INSERT INTO account_subscriptions (user_id, plan_code, status, started_at, trial_ends_at)
-        SELECT id, 'trial', 'trialing', created_at, created_at + interval '30 days'
+        SELECT id, 'trial', 'trialing', created_at, created_at + make_interval(hours => $2::int)
         FROM users
         WHERE id = $1
         ON CONFLICT (user_id) DO NOTHING
+        RETURNING (SELECT phone FROM users WHERE id = $1), started_at
+    `, userID, int(trialPeriod.Hours())).Scan(&phoneNumber, &createdAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		// The row already existed, or the account is gone; the caller's own
+		// query reports a missing account.
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("create account subscription: %w", err)
+	}
+
+	claimed, err := recordTrialGrant(ctx, db, phoneNumber)
+	if err != nil {
+		return err
+	}
+	if claimed {
+		return nil
+	}
+	// This number has already had its free trial.
+	if _, err := db.Exec(ctx, `
+        UPDATE account_subscriptions
+        SET status = 'expired', trial_ends_at = started_at, updated_at = now()
+        WHERE user_id = $1
     `, userID); err != nil {
-		return subscriptionState{}, fmt.Errorf("create account subscription: %w", err)
+		return fmt.Errorf("close repeated trial: %w", err)
+	}
+	return nil
+}
+
+func ensureSubscription(ctx context.Context, db subscriptionQuerier, userID string, lock bool) (subscriptionState, error) {
+	if err := ensureInitialSubscription(ctx, db, userID); err != nil {
+		return subscriptionState{}, err
 	}
 
 	query := `

@@ -7,7 +7,9 @@ func registerAPIRoutes(mux *http.ServeMux) {
 	mux.HandleFunc(api+"/projects", requireSubscribed(Projects))
 	mux.HandleFunc(api+"/realtime", requireSubscribed(RealtimeEvents))
 	mux.HandleFunc(api+"/push-tokens", requireAuth(PushTokens))
-	mux.HandleFunc(api+"/projects/create-with-cover", requireSubscribed(CreateProjectWithCover))
+	// Creating a project with a cover is also a file upload, so it shares the
+	// upload budget.
+	mux.HandleFunc(api+"/projects/create-with-cover", requireSubscribed(withUserRateLimit("file_upload", fileUploadWindow, fileUploadLimit, CreateProjectWithCover)))
 	mux.HandleFunc(api+"/projects/", requireSubscribed(Projects))
 	mux.HandleFunc(api+"/project-members", requireSubscribed(ProjectMembers))
 	mux.HandleFunc(api+"/project-members/", requireSubscribed(ProjectMember))

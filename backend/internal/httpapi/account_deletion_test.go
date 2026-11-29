@@ -158,6 +158,8 @@ func createAccountDeletionFilesTable(t *testing.T, db *database.DB) {
 		CREATE TABLE projects (
 			id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
 			owner_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+			status TEXT NOT NULL DEFAULT 'active'
+				CHECK (status IN ('active', 'archived')),
 			deleted_at TIMESTAMPTZ,
 			updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 		);
