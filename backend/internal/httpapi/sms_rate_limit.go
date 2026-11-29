@@ -35,12 +35,19 @@ func smsDailyLimit() int {
 	return fallbackSMSDailyLimit
 }
 
-// smsDailyBudgetExhausted reports whether the provider already delivered the
-// share of the daily login-code budget available to this phone number.
+// smsPhoneDailyLimit caps the codes one number may receive in a day. The
+// hourly limit alone lets a single number spend the whole provider budget and
+// lock everyone else out of logging in, so each number also has its own share.
+const smsPhoneDailyLimit = 10
+
+// smsDailyBudgetExhausted reports whether the daily login-code budget is spent.
+// Two budgets apply: the provider-wide daily cap (SMS_DAILY_LIMIT), of which
+// unregistered numbers may use only a part so existing accounts can still sign
+// in, and a per-number daily cap.
 func smsDailyBudgetExhausted(parent context.Context, phone string) (bool, error) {
 	ctx, cancel := context.WithTimeout(parent, 3*time.Second)
 	defer cancel()
-	var sent int
+	var sent, sentToPhone int
 	var registered bool
 	if err := appState.DB.Pool.QueryRow(ctx, `
 		SELECT
@@ -48,13 +55,22 @@ func smsDailyBudgetExhausted(parent context.Context, phone string) (bool, error)
 			 WHERE action = 'sms_request'
 			   AND succeeded
 			   AND created_at > now() - make_interval(secs => $1)),
+			(SELECT COUNT(*) FROM auth_attempts
+			 WHERE action = 'sms_request'
+			   AND succeeded
+			   AND phone = $3
+			   AND created_at > now() - make_interval(secs => $1)),
 			EXISTS (SELECT 1 FROM users WHERE phone = $2)
-	`, int(smsDailyBudgetWindow.Seconds()), phone).Scan(&sent, &registered); err != nil {
+	`, int(smsDailyBudgetWindow.Seconds()), phone, smsRateLimitPhone(phone)).Scan(&sent, &sentToPhone, &registered); err != nil {
 		return false, err
 	}
 	limit := smsDailyLimit()
-	if sent == limit/2 {
-		slog.Warn("sms_daily_budget_half_used", "sent", sent, "limit", limit)
+	if sent >= limit/2 {
+		slog.Warn("sms_daily_budget_mostly_used", "sent", sent, "limit", limit)
+	}
+	if sentToPhone >= smsPhoneDailyLimit {
+		slog.Warn("sms_phone_daily_limit_reached", "limit", smsPhoneDailyLimit)
+		return true, nil
 	}
 	if !registered {
 		limit = limit * smsNewNumberBudgetPercent / 100
@@ -89,6 +105,13 @@ func withSMSRequestRateLimit(next http.HandlerFunc) http.HandlerFunc {
 		}
 		phone := normalizePhone(strings.TrimSpace(payload.Phone))
 		if !phoneRe.MatchString(phone) {
+			next(w, r)
+			return
+		}
+		// A review phone receives no SMS at all: its code is fixed, so there is
+		// no provider spend to protect and no reason to lock a store reviewer
+		// out after a few sign-ins.
+		if isReviewPhone(phone) {
 			next(w, r)
 			return
 		}

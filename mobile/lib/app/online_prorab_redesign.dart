@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:online_prorab/core/config/app_config.dart';
@@ -13,6 +14,7 @@ import 'package:online_prorab/features/projects/project_data_repositories.dart';
 import 'package:online_prorab/features/projects/project_repository.dart';
 import 'package:online_prorab/features/projects/project_team_repository.dart';
 import 'package:online_prorab/services/api_client.dart';
+import 'package:online_prorab/services/api_error_messages.dart';
 import 'package:online_prorab/services/auth_repository.dart';
 import 'package:online_prorab/services/project_file_download_service.dart';
 import 'package:online_prorab/services/session_store.dart';
@@ -118,6 +120,15 @@ class _OnlineProrabRedesignAppState extends State<OnlineProrabRedesignApp> {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'Строй',
+      // Without these the stock Material dialogs — the date picker above all —
+      // come up in English and read dates as mm/dd/yyyy.
+      locale: const Locale('ru'),
+      localizationsDelegates: const [
+        GlobalMaterialLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+      ],
+      supportedLocales: const [Locale('ru'), Locale('en')],
       theme: ThemeData(
         useMaterial3: true,
         colorScheme: scheme.copyWith(

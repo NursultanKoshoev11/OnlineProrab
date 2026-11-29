@@ -32,6 +32,9 @@ class _SubscriptionScreenState extends State<_SubscriptionScreen>
   String _currentPlan = 'trial';
   String _currentStatus = 'trialing';
   DateTime? _subscriptionEndsAt;
+  int? _maxInvitedMembers;
+  bool _statusLoaded = false;
+  String? _statusError;
 
   @override
   void initState() {
@@ -64,19 +67,27 @@ class _SubscriptionScreenState extends State<_SubscriptionScreen>
       final plan = data['plan']?.toString();
       final status = data['status']?.toString();
       final endsAt = DateTime.tryParse(data['ends_at']?.toString() ?? '');
+      final maxMembers = (data['max_invited_members'] as num?)?.toInt();
       if (plan == 'trial' || plan == 'standard' || plan == 'max') {
         setState(() {
           _currentPlan = plan!;
           _currentStatus = status ?? 'trialing';
           _subscriptionEndsAt = endsAt;
+          _maxInvitedMembers = maxMembers;
+          _statusLoaded = true;
+          _statusError = null;
         });
         if (widget.requiredRenewal &&
             (status == 'active' || status == 'trialing')) {
           widget.onSubscriptionRenewed?.call();
         }
       }
-    } catch (_) {
-      // The trial default keeps the screen useful while offline or before login.
+    } catch (error) {
+      // Never present the trial defaults as if they were this account's plan:
+      // say the data could not be loaded instead.
+      if (mounted) {
+        setState(() => _statusError = localizedApiError(error));
+      }
     }
   }
 
@@ -84,13 +95,17 @@ class _SubscriptionScreenState extends State<_SubscriptionScreen>
       .where((member) => member.role.trim().toLowerCase() != 'owner')
       .length;
 
+  /// Limits come from /subscriptions/status; the fixed numbers here are only a
+  /// fallback for the moment before the first response arrives, so a plan
+  /// change on the server can no longer leave the screen lying.
   int _participantLimitFor(String plan) => switch (plan) {
     'trial' => 0,
     'max' => 20,
     _ => 5,
   };
 
-  int get _currentParticipantLimit => _participantLimitFor(_currentPlan);
+  int get _currentParticipantLimit =>
+      _maxInvitedMembers ?? _participantLimitFor(_currentPlan);
 
   String _planTitle(String plan) => switch (plan) {
     'max' => 'Максимальный',
@@ -271,7 +286,9 @@ class _SubscriptionScreenState extends State<_SubscriptionScreen>
                 const SizedBox(width: 11),
                 Expanded(
                   child: Text(
-                    _currentStatus == 'expired'
+                    _statusError != null && !_statusLoaded
+                        ? 'Тариф не загружен'
+                        : _currentStatus == 'expired'
                         ? 'Подписка не активна'
                         : _currentPlan == 'trial'
                         ? '30 дней бесплатно'
@@ -282,7 +299,7 @@ class _SubscriptionScreenState extends State<_SubscriptionScreen>
                     ),
                   ),
                 ),
-                if (widget.project != null)
+                if (widget.project != null && _statusLoaded)
                   Text(
                     '$_participantCount/$_currentParticipantLimit',
                     style: const TextStyle(
@@ -294,10 +311,12 @@ class _SubscriptionScreenState extends State<_SubscriptionScreen>
             ),
             const SizedBox(height: 10),
             Text(
-              _currentStatus == 'expired'
+              _statusError != null && !_statusLoaded
+                  ? 'Не удалось получить тариф: ${_statusError!}'
+                  : _currentStatus == 'expired'
                   ? 'Доступ к функциям рабочего пространства временно ограничен.'
                   : _currentPlan == 'trial'
-                  ? 'Пробный период: 1 объект, только владелец.'
+                  ? 'Пробный период: 1 объект, участников добавить нельзя.'
                   : 'Доступ команды включён в план «${_planTitle(_currentPlan)}».',
               style: const TextStyle(color: _muted, fontSize: 12, height: 1.4),
             ),

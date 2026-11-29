@@ -49,7 +49,7 @@ func IncomingProjectInvites(w http.ResponseWriter, r *http.Request) {
 		       COALESCE(NULLIF(inviter.name, ''), ''), i.expires_at::text
 		FROM users me
 		JOIN project_invites i ON i.phone = me.phone
-		JOIN projects p ON p.id = i.project_id AND p.deleted_at IS NULL
+		JOIN projects p ON p.id = i.project_id AND p.deleted_at IS NULL AND p.status = 'active'
 		LEFT JOIN users inviter ON inviter.id = i.invited_by
 		WHERE me.id = $1
 		  AND i.accepted_at IS NULL
@@ -127,7 +127,7 @@ func AcceptIncomingProjectInvite(w http.ResponseWriter, r *http.Request) {
 		SELECT i.project_id::text, i.phone, i.role
 		FROM project_invites i
 		JOIN users me ON me.phone = i.phone
-		JOIN projects p ON p.id = i.project_id AND p.deleted_at IS NULL
+		JOIN projects p ON p.id = i.project_id AND p.deleted_at IS NULL AND p.status = 'active'
 		WHERE i.id = $1 AND me.id = $2
 		  AND i.accepted_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > now()
 		FOR UPDATE OF i

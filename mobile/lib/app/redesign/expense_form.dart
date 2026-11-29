@@ -23,6 +23,7 @@ class _CreateExpenseSheetState extends State<_CreateExpenseSheet> {
   DateTime _spentAt = DateTime.now();
   _ReceiptFile? _receiptFile;
   bool _busy = false;
+  String? _error;
 
   @override
   void initState() {
@@ -168,22 +169,36 @@ class _CreateExpenseSheetState extends State<_CreateExpenseSheet> {
                   color: Colors.white,
                   border: Border(top: BorderSide(color: _line)),
                 ),
-                child: FilledButton(
-                  onPressed: _busy ? null : _save,
-                  child: _busy
-                      ? const SizedBox(
-                          width: 22,
-                          height: 22,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        )
-                      : Text(
-                          widget.initial == null
-                              ? 'Сохранить расход'
-                              : 'Сохранить изменения',
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (_error != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Text(
+                          _error!,
+                          style: const TextStyle(color: Color(0xFFB3261E)),
                         ),
+                      ),
+                    FilledButton(
+                      onPressed: _busy ? null : _save,
+                      child: _busy
+                          ? const SizedBox(
+                              width: 22,
+                              height: 22,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : Text(
+                              widget.initial == null
+                                  ? 'Сохранить расход'
+                                  : 'Сохранить изменения',
+                            ),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -238,8 +253,13 @@ class _CreateExpenseSheetState extends State<_CreateExpenseSheet> {
     try {
       final _ReceiptFile file;
       if (source == _ReceiptSource.photo) {
+        // Re-encoded to JPEG at a sane size: a full-resolution phone photo is
+        // often over the 10 MB upload limit, and HEIC is not accepted at all.
         final image = await ImagePicker().pickImage(
           source: ImageSource.gallery,
+          maxWidth: 2560,
+          maxHeight: 2560,
+          imageQuality: 85,
         );
         if (!mounted || image == null) return;
         file = _ReceiptFile(
@@ -277,13 +297,15 @@ class _CreateExpenseSheetState extends State<_CreateExpenseSheet> {
   }
 
   Future<void> _save() async {
-    final amount = double.tryParse(_amount.text.trim().replaceAll(',', '.'));
+    final amount = _parseMoneyInput(_amount.text);
     if (_title.text.trim().isEmpty ||
         amount == null ||
         !_isValidMoney(amount, allowZero: false)) {
-      _toast(context, 'Введите название и корректную сумму');
+      // Shown inside the sheet: a snackbar would appear behind it.
+      setState(() => _error = 'Введите название и корректную сумму');
       return;
     }
+    if (_error != null) setState(() => _error = null);
     setState(() => _busy = true);
     try {
       final initial = widget.initial;

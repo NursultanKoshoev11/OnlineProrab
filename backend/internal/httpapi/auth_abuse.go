@@ -64,6 +64,12 @@ func withSMSVerifyRateLimit(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		phone := normalizePhone(payload.Phone)
+		// A review phone has a fixed code and sends no SMS, so repeated store
+		// review sign-ins must not run into the abuse limits.
+		if isReviewPhone(phone) {
+			next(w, r)
+			return
+		}
 		if !phoneRe.MatchString(phone) {
 			phone = ""
 		} else {

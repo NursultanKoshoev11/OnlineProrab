@@ -14,9 +14,14 @@ class _ProjectsScreenState extends State<_ProjectsScreen> {
   final _search = TextEditingController();
   bool _showArchived = false;
   late Future<List<RemoteProject>> _future;
+
+  /// The last list that loaded. A refresh keeps showing it, so a realtime
+  /// event or a pull-to-refresh never blanks the screen under the user.
+  List<RemoteProject>? _loaded;
   List<IncomingProjectInvite> _invites = const [];
   final Set<String> _inviteActions = {};
   StreamSubscription<RealtimeEvent>? _realtimeSubscription;
+  StreamSubscription<Map<String, String>>? _pushOpenSubscription;
   Timer? _realtimeReloadDebounce;
 
   @override
@@ -25,16 +30,33 @@ class _ProjectsScreenState extends State<_ProjectsScreen> {
     _future = widget.deps.projectRepository.listProjects(
       includeArchived: _showArchived,
     );
+    unawaited(
+      _future
+          .then((projects) {
+            if (mounted) setState(() => _loaded = projects);
+          })
+          .catchError((Object _) {
+            // The FutureBuilder renders the error state for the first load.
+          }),
+    );
     _loadInvites();
     _realtimeSubscription = widget.deps.realtimeService.events.listen((_) {
       _scheduleRealtimeReload();
     });
+    // Tapping a notification — an invitation above all — must show the thing
+    // it was about, not the list as it was before.
+    _pushOpenSubscription = widget
+        .deps
+        .pushNotificationService
+        .openedNotifications
+        .listen((_) => _scheduleRealtimeReload());
   }
 
   @override
   void dispose() {
     _realtimeReloadDebounce?.cancel();
     _realtimeSubscription?.cancel();
+    _pushOpenSubscription?.cancel();
     _search.dispose();
     super.dispose();
   }
@@ -134,7 +156,8 @@ class _ProjectsScreenState extends State<_ProjectsScreen> {
       _future = future;
     });
     try {
-      await future;
+      final projects = await future;
+      if (mounted) setState(() => _loaded = projects);
     } catch (_) {
       // FutureBuilder displays the error state; refresh callbacks should not
       // surface a second unhandled exception.
@@ -166,18 +189,21 @@ class _ProjectsScreenState extends State<_ProjectsScreen> {
               child: FutureBuilder<List<RemoteProject>>(
                 future: _future,
                 builder: (context, snapshot) {
-                  if (snapshot.connectionState != ConnectionState.done) {
+                  final cached = _loaded;
+                  if (snapshot.connectionState != ConnectionState.done &&
+                      cached == null) {
                     return const Center(
                       child: CircularProgressIndicator(color: _brand),
                     );
                   }
-                  if (snapshot.hasError) {
+                  if (snapshot.hasError && cached == null) {
                     return _ErrorView(
                       message: _errorText(snapshot.error),
                       retry: _reload,
                     );
                   }
-                  final all = snapshot.data ?? const <RemoteProject>[];
+                  final all =
+                      snapshot.data ?? cached ?? const <RemoteProject>[];
                   final query = _search.text.trim().toLowerCase();
                   final hasArchived = all.any(
                     (project) => project.status.toLowerCase() == 'archived',

@@ -330,5 +330,22 @@ String _formatMoney(double value, String currency) {
   final amount = fraction == 0
       ? groups.join(' ')
       : '${groups.join(' ')}.${fraction.toString().padLeft(2, '0')}';
-  return '${safe < 0 ? '-' : ''}$amount ${_currency(currency)}';
+  return '${safe < 0 ? '-' : ''}$amount ${_currencyLabel(currency)}';
+}
+
+/// The same wording the screens use, so a total does not read "167 600 KGS"
+/// in the PDF and "167 600 сом" right above it.
+String _currencyLabel(String value) {
+  switch (_currency(value)) {
+    case 'KGS':
+      return 'сом';
+    // The bundled PDF font carries no currency symbols, so other currencies
+    // keep their ISO code rather than printing an empty box.
+    case 'USD':
+      return 'USD';
+    case 'KZT':
+      return 'KZT';
+    default:
+      return _currency(value);
+  }
 }

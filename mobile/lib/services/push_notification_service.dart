@@ -22,6 +22,13 @@ class PushNotificationService {
   final bool disabled;
   StreamSubscription<String>? _registrationSubscription;
   StreamSubscription<RemoteMessage>? _messageSubscription;
+  StreamSubscription<RemoteMessage>? _openedSubscription;
+  final _opened = StreamController<Map<String, String>>.broadcast();
+
+  /// Payloads of notifications the user tapped. Screens listen to this to
+  /// refresh themselves: a tapped invitation used to lead to a project list
+  /// that still showed nothing until the app was restarted.
+  Stream<Map<String, String>> get openedNotifications => _opened.stream;
   String? _installationId;
   bool _initialized = false;
   bool _initializing = false;
@@ -69,6 +76,11 @@ class PushNotificationService {
         _messageSubscription = FirebaseMessaging.onMessage.listen((_) {
           // The SSE stream refreshes the open workspace immediately.
         });
+        _openedSubscription = FirebaseMessaging.onMessageOpenedApp.listen(
+          _publishOpened,
+        );
+        final initial = await messaging.getInitialMessage();
+        if (initial != null) _publishOpened(initial);
         _initialized = true;
       }
 
@@ -85,10 +97,19 @@ class PushNotificationService {
         _registrationSubscription = null;
         await _messageSubscription?.cancel();
         _messageSubscription = null;
+        await _openedSubscription?.cancel();
+        _openedSubscription = null;
       }
     } finally {
       _initializing = false;
     }
+  }
+
+  void _publishOpened(RemoteMessage message) {
+    if (_opened.isClosed) return;
+    _opened.add(
+      message.data.map((key, value) => MapEntry(key, value?.toString() ?? '')),
+    );
   }
 
   Future<void> unregisterForSession() async {
@@ -158,5 +179,7 @@ class PushNotificationService {
   Future<void> dispose() async {
     await _registrationSubscription?.cancel();
     await _messageSubscription?.cancel();
+    await _openedSubscription?.cancel();
+    await _opened.close();
   }
 }

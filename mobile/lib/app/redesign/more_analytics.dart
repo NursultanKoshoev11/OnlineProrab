@@ -29,7 +29,7 @@ class _MoreTab extends StatelessWidget {
         _SectionCard(
           icon: Icons.groups_outlined,
           title: 'Команда',
-          subtitle: '${members.length} участников',
+          subtitle: '${members.length} ${_memberCountWord(members.length)}',
           onTap: onOpenTeam,
           action: onAddMember == null
               ? null
@@ -63,10 +63,13 @@ class _MoreTab extends StatelessWidget {
           subtitle: 'Владелец оплачивает доступ команды',
           onTap: onOpenSubscription,
           children: const [
+            // The plan, its limits and the payment methods belong to the
+            // subscription screen, which reads them from the server; a fixed
+            // "Pro · до 5 участников" here was wrong on every other plan.
             _InfoRow(
               icon: Icons.people_alt_outlined,
-              title: 'Pro · до 5 участников + владелец',
-              subtitle: 'MBANK, Optima Bank или QR-код',
+              title: 'Тариф и лимиты',
+              subtitle: 'Открыть подписку и оплату',
             ),
           ],
         ),

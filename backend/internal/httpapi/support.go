@@ -63,12 +63,14 @@ func SupportTickets(w http.ResponseWriter, r *http.Request) {
 		Error(w, http.StatusBadRequest, "channel must be telegram or whatsapp")
 		return
 	}
-	if len(req.Subject) > 120 {
-		Error(w, http.StatusBadRequest, "subject is too long")
+	// Counted in characters, like the app's own counters: in Cyrillic a byte
+	// limit would cut the allowance in half without telling the user why.
+	if utf8.RuneCountInString(req.Subject) > 120 {
+		Error(w, http.StatusBadRequest, "Тема слишком длинная: не больше 120 символов.")
 		return
 	}
-	if req.Message == "" || len(req.Message) > 4000 {
-		Error(w, http.StatusBadRequest, "message must contain 1 to 4000 characters")
+	if req.Message == "" || utf8.RuneCountInString(req.Message) > 4000 {
+		Error(w, http.StatusBadRequest, "Сообщение должно быть от 1 до 4000 символов.")
 		return
 	}
 	userID := userIDFromContext(r.Context())
