@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/NursultanKoshoev11/OnlineProrab/backend/internal/storage"
 )
 
@@ -23,6 +25,43 @@ const uploadMultipartOverhead int64 = 1 * 1024 * 1024
 // projectStorageQuotaBytes caps the files one project may keep, so a single
 // account cannot run up unbounded object-storage cost.
 const projectStorageQuotaBytes int64 = 5 * 1024 * 1024 * 1024
+
+const projectStorageFullMessage = "Хранилище проекта заполнено (5 ГБ). Удалите ненужные файлы."
+
+var errProjectStorageFull = errors.New("project storage quota reached")
+
+// projectStorageUsedBytes reports the bytes the project's live files occupy.
+// Deleted files are excluded: their objects are queued for removal, so they no
+// longer hold the project's quota.
+func projectStorageUsedBytes(ctx context.Context, db subscriptionQuerier, projectID string) (int64, error) {
+	var usedBytes int64
+	if err := db.QueryRow(ctx, `
+		SELECT COALESCE(SUM(size_bytes), 0) FROM files
+		WHERE project_id = $1 AND deleted_at IS NULL
+	`, projectID).Scan(&usedBytes); err != nil {
+		return 0, err
+	}
+	return usedBytes, nil
+}
+
+// reserveProjectStorage checks the quota under a per-project lock held until
+// the caller's transaction ends. Without the lock, parallel uploads each see
+// room for their own file and together pass the quota.
+func reserveProjectStorage(ctx context.Context, tx pgx.Tx, projectID string, sizeBytes int64) error {
+	if _, err := tx.Exec(ctx, `
+		SELECT pg_advisory_xact_lock(hashtextextended($1, 0))
+	`, "stroy:project-storage:"+projectID); err != nil {
+		return err
+	}
+	usedBytes, err := projectStorageUsedBytes(ctx, tx, projectID)
+	if err != nil {
+		return err
+	}
+	if usedBytes+sizeBytes > projectStorageQuotaBytes {
+		return errProjectStorageFull
+	}
+	return nil
+}
 
 func UploadFile(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -77,13 +116,15 @@ func UploadFile(w http.ResponseWriter, r *http.Request) {
 	}
 	defer source.Close()
 
-	var usedBytes int64
-	if err := appState.DB.Pool.QueryRow(ctx, `SELECT COALESCE(SUM(size_bytes), 0) FROM files WHERE project_id = $1`, projectID).Scan(&usedBytes); err != nil {
+	// Cheap early rejection; the binding check runs under a lock once the real
+	// size of the stored file is known.
+	usedBytes, err := projectStorageUsedBytes(ctx, appState.DB.Pool, projectID)
+	if err != nil {
 		Error(w, http.StatusServiceUnavailable, "file storage is temporarily unavailable")
 		return
 	}
 	if usedBytes+header.Size > projectStorageQuotaBytes {
-		Error(w, http.StatusRequestEntityTooLarge, "Хранилище проекта заполнено (5 ГБ). Удалите ненужные файлы.")
+		Error(w, http.StatusRequestEntityTooLarge, projectStorageFullMessage)
 		return
 	}
 
@@ -111,8 +152,23 @@ func UploadFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	tx, err := appState.DB.Pool.Begin(ctx)
+	if err != nil {
+		Error(w, http.StatusServiceUnavailable, "file storage is temporarily unavailable")
+		return
+	}
+	defer tx.Rollback(ctx)
+	if err := reserveProjectStorage(ctx, tx, projectID, stored.sizeBytes); err != nil {
+		if errors.Is(err, errProjectStorageFull) {
+			Error(w, http.StatusRequestEntityTooLarge, projectStorageFullMessage)
+			return
+		}
+		Error(w, http.StatusServiceUnavailable, "file storage is temporarily unavailable")
+		return
+	}
+
 	var item FileDTO
-	err = appState.DB.Pool.QueryRow(ctx, `
+	err = tx.QueryRow(ctx, `
 		INSERT INTO files (project_id, uploaded_by, kind, original_name, storage_path, content_type, size_bytes)
 		VALUES ($1, $2, $3, $4, $5, $6, $7)
 		RETURNING id::text, COALESCE(project_id::text, ''), kind, original_name,
@@ -128,6 +184,10 @@ func UploadFile(w http.ResponseWriter, r *http.Request) {
 		&item.CreatedAt,
 	)
 	if err != nil {
+		Error(w, http.StatusInternalServerError, "failed to save uploaded file")
+		return
+	}
+	if err := tx.Commit(ctx); err != nil {
 		Error(w, http.StatusInternalServerError, "failed to save uploaded file")
 		return
 	}

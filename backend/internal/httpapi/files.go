@@ -165,14 +165,35 @@ func createFileMetadata(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	tx, err := appState.DB.Pool.Begin(ctx)
+	if err != nil {
+		Error(w, http.StatusServiceUnavailable, "file storage is temporarily unavailable")
+		return
+	}
+	defer tx.Rollback(ctx)
+	// The declared size comes from the client here, so the project quota has to
+	// hold it back exactly as it holds back a real upload.
+	if err := reserveProjectStorage(ctx, tx, req.ProjectID, req.SizeBytes); err != nil {
+		if errors.Is(err, errProjectStorageFull) {
+			Error(w, http.StatusRequestEntityTooLarge, projectStorageFullMessage)
+			return
+		}
+		Error(w, http.StatusServiceUnavailable, "file storage is temporarily unavailable")
+		return
+	}
+
 	var item FileDTO
-	err := appState.DB.Pool.QueryRow(ctx, `
+	err = tx.QueryRow(ctx, `
 		INSERT INTO files (project_id, uploaded_by, kind, original_name, storage_path, content_type, size_bytes)
 		VALUES ($1, $2, $3, $4, $5, $6, $7)
 		RETURNING id::text, COALESCE(project_id::text, ''), kind, original_name,
 		          storage_path, content_type, size_bytes, created_at::text
 	`, req.ProjectID, userID, req.Kind, req.OriginalName, req.StoragePath, req.ContentType, req.SizeBytes).Scan(&item.ID, &item.ProjectID, &item.Kind, &item.OriginalName, &item.StoragePath, &item.ContentType, &item.SizeBytes, &item.CreatedAt)
 	if err != nil {
+		Error(w, http.StatusInternalServerError, "failed to save file metadata")
+		return
+	}
+	if err := tx.Commit(ctx); err != nil {
 		Error(w, http.StatusInternalServerError, "failed to save file metadata")
 		return
 	}

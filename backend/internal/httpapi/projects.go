@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math"
@@ -365,6 +366,15 @@ func CreateProjectWithCover(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The cover counts against the project's storage quota like any other file.
+	if err := reserveProjectStorage(ctx, tx, item.ID, stored.sizeBytes); err != nil {
+		if errors.Is(err, errProjectStorageFull) {
+			Error(w, http.StatusRequestEntityTooLarge, projectStorageFullMessage)
+			return
+		}
+		Error(w, http.StatusServiceUnavailable, "file storage is temporarily unavailable")
+		return
+	}
 	err = tx.QueryRow(ctx, `
 		INSERT INTO files (project_id, uploaded_by, kind, original_name, storage_path, content_type, size_bytes)
 		VALUES ($1, $2, 'project_cover', $3, $4, $5, $6)

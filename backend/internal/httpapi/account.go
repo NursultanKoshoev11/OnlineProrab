@@ -3,7 +3,9 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
+	"sort"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -58,6 +60,7 @@ func DeleteAccount(w http.ResponseWriter, r *http.Request) {
 
 	transferred, err := transferOwnedSharedProjects(ctx, tx, userID)
 	if err != nil {
+		slog.Error("project_handover_failed", "request_id", requestIDFromContext(r.Context()), "error", err)
 		Error(w, http.StatusInternalServerError, "failed to hand over shared projects")
 		return
 	}
@@ -93,59 +96,133 @@ func DeleteAccount(w http.ResponseWriter, r *http.Request) {
 type projectHandover struct {
 	projectID  string
 	newOwnerID string
+	archived   bool
+}
+
+type handoverCandidate struct {
+	projectID   string
+	successorID string
+	status      string
+	updatedAt   time.Time
 }
 
 // transferOwnedSharedProjects makes another member the owner of every live
 // project the leaving user owns, preferring managers, then workers, then
 // viewers, and the earliest member within a role.
+//
+// An inherited project must not hand the successor more active projects than
+// their own plan allows, so the newest projects are handed over as they are
+// and everything beyond the plan is archived rather than dropped: archived
+// projects keep their data and stop counting against the limit.
 func transferOwnedSharedProjects(ctx context.Context, tx pgx.Tx, userID string) ([]projectHandover, error) {
 	rows, err := tx.Query(ctx, `
-		WITH successors AS (
-			SELECT DISTINCT ON (pm.project_id) pm.project_id, pm.user_id
-			FROM project_members pm
-			JOIN projects p ON p.id = pm.project_id
-			WHERE p.owner_id = $1
-			  AND p.deleted_at IS NULL
-			  AND pm.user_id <> $1
-			ORDER BY pm.project_id,
-			         CASE pm.role WHEN 'manager' THEN 0 WHEN 'worker' THEN 1 ELSE 2 END,
-			         pm.created_at,
-			         pm.user_id
-		),
-		moved AS (
-			UPDATE projects p
-			SET owner_id = s.user_id, updated_at = now()
-			FROM successors s
-			WHERE p.id = s.project_id
-			RETURNING p.id AS project_id, s.user_id
-		)
-		UPDATE project_members pm
-		SET role = 'owner'
-		FROM moved m
-		WHERE pm.project_id = m.project_id AND pm.user_id = m.user_id
-		RETURNING pm.project_id::text, pm.user_id::text
+		SELECT DISTINCT ON (pm.project_id)
+		       pm.project_id::text, pm.user_id::text, p.status, p.updated_at
+		FROM project_members pm
+		JOIN projects p ON p.id = pm.project_id
+		WHERE p.owner_id = $1
+		  AND p.deleted_at IS NULL
+		  AND pm.user_id <> $1
+		ORDER BY pm.project_id,
+		         CASE pm.role WHEN 'manager' THEN 0 WHEN 'worker' THEN 1 ELSE 2 END,
+		         pm.created_at,
+		         pm.user_id
 	`, userID)
 	if err != nil {
 		return nil, err
 	}
-	var handovers []projectHandover
+	var candidates []handoverCandidate
 	for rows.Next() {
-		var item projectHandover
-		if err := rows.Scan(&item.projectID, &item.newOwnerID); err != nil {
+		var item handoverCandidate
+		if err := rows.Scan(&item.projectID, &item.successorID, &item.status, &item.updatedAt); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		handovers = append(handovers, item)
+		candidates = append(candidates, item)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+
+	bySuccessor := make(map[string][]handoverCandidate, len(candidates))
+	successors := make([]string, 0, len(candidates))
+	for _, item := range candidates {
+		if _, seen := bySuccessor[item.successorID]; !seen {
+			successors = append(successors, item.successorID)
+		}
+		bySuccessor[item.successorID] = append(bySuccessor[item.successorID], item)
+	}
+
+	var handovers []projectHandover
+	for _, successorID := range successors {
+		items := bySuccessor[successorID]
+		sort.SliceStable(items, func(i, j int) bool {
+			return items[i].updatedAt.After(items[j].updatedAt)
+		})
+		slots, err := freeActiveProjectSlots(ctx, tx, successorID)
+		if err != nil {
+			return nil, err
+		}
+		for _, item := range items {
+			status := item.status
+			if status == "active" {
+				if slots > 0 {
+					slots--
+				} else {
+					status = "archived"
+				}
+			}
+			if _, err := tx.Exec(ctx, `
+				UPDATE projects
+				SET owner_id = $2, status = $3, updated_at = now()
+				WHERE id = $1
+			`, item.projectID, successorID, status); err != nil {
+				return nil, err
+			}
+			if _, err := tx.Exec(ctx, `
+				UPDATE project_members
+				SET role = 'owner'
+				WHERE project_id = $1 AND user_id = $2
+			`, item.projectID, successorID); err != nil {
+				return nil, err
+			}
+			handovers = append(handovers, projectHandover{
+				projectID:  item.projectID,
+				newOwnerID: successorID,
+				archived:   status != item.status,
+			})
+		}
+	}
 	for _, item := range handovers {
 		bestEffortTxExec(ctx, tx, "owner_transfer_audit_log", `
 			INSERT INTO audit_logs (project_id, action, entity_type, entity_id, metadata)
-			VALUES ($1, 'transfer_owner', 'project', $1, jsonb_build_object('new_owner_id', $2::text, 'reason', 'account_deleted'))
-		`, item.projectID, item.newOwnerID)
+			VALUES ($1, 'transfer_owner', 'project', $1, jsonb_build_object(
+				'new_owner_id', $2::text, 'reason', 'account_deleted', 'archived_over_plan_limit', $3::boolean))
+		`, item.projectID, item.newOwnerID, item.archived)
 	}
 	return handovers, nil
+}
+
+// freeActiveProjectSlots reports how many more active projects the successor's
+// plan still allows them to own.
+func freeActiveProjectSlots(ctx context.Context, tx pgx.Tx, ownerID string) (int, error) {
+	state, err := ensureSubscription(ctx, tx, ownerID, true)
+	if err != nil {
+		return 0, err
+	}
+	if state.Status != "trialing" && state.Status != "active" {
+		return 0, nil
+	}
+	var owned int
+	if err := tx.QueryRow(ctx, `
+		SELECT COUNT(*) FROM projects
+		WHERE owner_id = $1 AND deleted_at IS NULL AND status = 'active'
+	`, ownerID).Scan(&owned); err != nil {
+		return 0, err
+	}
+	if owned >= state.Plan.MaxProjects {
+		return 0, nil
+	}
+	return state.Plan.MaxProjects - owned, nil
 }
