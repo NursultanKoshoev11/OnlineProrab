@@ -8,10 +8,16 @@ class _OverviewTab extends StatelessWidget {
     required this.openTab,
     required this.onOpenTeam,
     required this.onAddMember,
+    this.serverTotals = const {},
+    this.costsTruncated = false,
   });
 
   final RemoteProject project;
   final List<RemoteCostItem> costs;
+  /// Totals the server computed over every expense of the project; the local
+  /// sum of a loaded page would be smaller on a long project.
+  final Map<String, double> serverTotals;
+  final bool costsTruncated;
   final List<RemoteProjectMember> members;
   final ValueChanged<int> openTab;
   final VoidCallback onOpenTeam;
@@ -75,7 +81,9 @@ class _OverviewTab extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  _moneyTotals(costs),
+                  serverTotals.isNotEmpty
+                      ? _moneyTotalsOf(serverTotals)
+                      : _moneyTotals(costs),
                   style: const TextStyle(
                     color: _brand,
                     fontSize: 32,
@@ -89,6 +97,14 @@ class _OverviewTab extends StatelessWidget {
                   '${costs.length} ${_expenseWord(costs.length)} по объекту',
                   style: const TextStyle(color: _muted, fontSize: 13),
                 ),
+                if (costsTruncated)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 4),
+                    child: Text(
+                      'Показаны последние расходы. Итог посчитан по всем.',
+                      style: TextStyle(color: _muted, fontSize: 11),
+                    ),
+                  ),
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 18),
                   child: Divider(height: 1, color: Color(0xFFCDD8CE)),

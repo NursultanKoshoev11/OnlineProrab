@@ -13,10 +13,16 @@ type ErrorResponse struct {
 
 const subscriptionExpiredMessage = "subscription is expired; choose a paid plan"
 
+// ownerSubscriptionExpiredMessage is for an invited member: they have nothing
+// to pay for, so telling them their own subscription ended sends them to a
+// dead end. Russian, because this one is read by the person on the screen.
+const ownerSubscriptionExpiredMessage = "Владелец объекта не продлил подписку, поэтому доступ к его объектам приостановлен. Попросите владельца продлить доступ."
+
 // errorCodes maps messages that clients branch on to stable codes, so apps do
 // not have to match human-readable text.
 var errorCodes = map[string]string{
-	subscriptionExpiredMessage: "subscription_expired",
+	subscriptionExpiredMessage:      "subscription_expired",
+	ownerSubscriptionExpiredMessage: "owner_subscription_expired",
 }
 
 func JSON(w http.ResponseWriter, status int, value any) {

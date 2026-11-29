@@ -217,6 +217,14 @@ class ApiClient {
   Future<List<dynamic>> listCostItems(String projectId) async =>
       _asList(await getJson('/api/v1/cost-items', {'project_id': projectId}));
 
+  /// The full response, which also carries the server-side totals and whether
+  /// more expenses exist beyond this page.
+  Future<Map<String, dynamic>> getCostItemsPage(String projectId) async {
+    final data = await getJson('/api/v1/cost-items', {'project_id': projectId});
+    if (data is Map<String, dynamic>) return data;
+    return {'items': data is List ? data : const <dynamic>[]};
+  }
+
   Future<Map<String, dynamic>> searchExpensesWithAI({
     required String projectId,
     required String query,

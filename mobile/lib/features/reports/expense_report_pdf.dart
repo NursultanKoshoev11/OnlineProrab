@@ -15,7 +15,7 @@ Future<Uint8List> buildExpenseReportPdf({
   required Iterable<RemoteCostItem> costs,
   DateTime? generatedAt,
 }) async {
-  final fontData = await rootBundle.load('assets/fonts/DejaVuSans.ttf');
+  final fontData = await rootBundle.load('assets/fonts/NotoSans-Regular.ttf');
   final font = pw.Font.ttf(fontData);
   final items = costs.toList()
     ..sort((left, right) {

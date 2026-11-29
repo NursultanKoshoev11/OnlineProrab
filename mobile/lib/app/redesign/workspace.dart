@@ -19,6 +19,8 @@ class _ProjectWorkspaceState extends State<_ProjectWorkspace> {
   int _tab = 0;
   int _loadGeneration = 0;
   bool _loading = true;
+  Map<String, double> _costTotals = const {};
+  bool _costsTruncated = false;
   List<String> _sectionErrors = const [];
   List<RemoteCostItem> _costs = const [];
   List<RemoteProjectFile> _files = const [];
@@ -83,6 +85,8 @@ class _ProjectWorkspaceState extends State<_ProjectWorkspace> {
 
     final latestProject = <RemoteProject>[];
     final costs = List<RemoteCostItem>.of(_costs);
+    var totals = _costTotals;
+    var truncated = _costsTruncated;
     final files = List<RemoteProjectFile>.of(_files);
     final members = List<RemoteProjectMember>.of(_members);
     final errors = <String>[];
@@ -101,11 +105,13 @@ class _ProjectWorkspaceState extends State<_ProjectWorkspace> {
       ),
       _loadSection(
         label: 'Расходы',
-        load: () => widget.deps.costItemRepository.list(projectId),
+        load: () => widget.deps.costItemRepository.listPage(projectId),
         assign: (value) {
           costs
             ..clear()
-            ..addAll(value);
+            ..addAll(value.items);
+          totals = value.totals;
+          truncated = value.hasMore;
         },
         errors: errors,
       ),
@@ -135,6 +141,8 @@ class _ProjectWorkspaceState extends State<_ProjectWorkspace> {
     setState(() {
       if (latestProject.isNotEmpty) _project = latestProject.single;
       _costs = costs;
+      _costTotals = totals;
+      _costsTruncated = truncated;
       _files = files;
       _members = members;
       _sectionErrors = errors;
@@ -201,6 +209,8 @@ class _ProjectWorkspaceState extends State<_ProjectWorkspace> {
                       _OverviewTab(
                         project: _currentProject,
                         costs: _costs,
+                        serverTotals: _costTotals,
+                        costsTruncated: _costsTruncated,
                         members: _members,
                         openTab: (index) => setState(() => _tab = index),
                         onOpenTeam: _openTeam,

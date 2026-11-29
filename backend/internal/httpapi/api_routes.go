@@ -31,8 +31,10 @@ func registerAPIRoutes(mux *http.ServeMux) {
 	mux.HandleFunc(api+"/tasks", requireSubscribed(withProjectMutationRBAC(Tasks, "", nil)))
 	mux.HandleFunc(api+"/tasks/", requireSubscribed(withProjectMutationRBAC(Tasks, api+"/tasks/", taskProjectID)))
 	mux.HandleFunc(api+"/audit-logs", requireSubscribed(AuditLogs))
-	mux.HandleFunc(api+"/support/channels", requireSubscribed(SupportChannels))
-	mux.HandleFunc(api+"/support/tickets", requireSubscribed(withUserRateLimit("support_ticket", supportTicketWindow, supportTicketLimit, SupportTickets)))
+	// Support has to be reachable exactly when something is wrong, including
+	// when the subscription has lapsed.
+	mux.HandleFunc(api+"/support/channels", requireAuth(SupportChannels))
+	mux.HandleFunc(api+"/support/tickets", requireAuth(withUserRateLimit("support_ticket", supportTicketWindow, supportTicketLimit, SupportTickets)))
 	mux.HandleFunc(
 		api+"/support/public-tickets",
 		withPublicSupportRateLimit(PublicSupportTickets),

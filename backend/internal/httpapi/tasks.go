@@ -74,7 +74,8 @@ func listTasks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	limit, offset := listWindow(r)
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	if !canAccessProject(ctx, userID, projectID) {
 		Error(w, http.StatusForbidden, "project access denied")
@@ -87,7 +88,8 @@ func listTasks(w http.ResponseWriter, r *http.Request) {
 		FROM tasks
 		WHERE project_id = $1 AND deleted_at IS NULL
 		ORDER BY created_at DESC
-	`, projectID)
+		LIMIT $2 OFFSET $3
+	`, projectID, limit, offset)
 	if err != nil {
 		Error(w, http.StatusInternalServerError, "failed to load tasks")
 		return

@@ -350,6 +350,13 @@ Map<String, double> _totalsByCurrency(Iterable<RemoteCostItem> items) {
   return totals;
 }
 
+String _moneyTotalsOf(Map<String, double> totals) {
+  if (totals.isEmpty) return _money(0, 'KGS');
+  return totals.entries
+      .map((entry) => _money(entry.value, entry.key))
+      .join(' • ');
+}
+
 String _moneyTotals(Iterable<RemoteCostItem> items) {
   final totals = _totalsByCurrency(items);
   if (totals.isEmpty) return _money(0, 'KGS');

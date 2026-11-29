@@ -89,7 +89,10 @@ func listCostItems(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	// A long-running project has thousands of expenses; reading them all in one
+	// 3-second request used to time out and leave the app with an empty list.
+	limit, offset := listWindow(r)
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	if !canAccessProject(ctx, userID, projectID) {
 		Error(w, http.StatusForbidden, "project access denied")
@@ -103,7 +106,8 @@ func listCostItems(w http.ResponseWriter, r *http.Request) {
 		FROM cost_items
 		WHERE project_id = $1 AND deleted_at IS NULL
 		ORDER BY spent_at DESC, created_at DESC
-	`, projectID)
+		LIMIT $2 OFFSET $3
+	`, projectID, limit+1, offset)
 	if err != nil {
 		Error(w, http.StatusInternalServerError, "failed to load cost items")
 		return
@@ -123,7 +127,40 @@ func listCostItems(w http.ResponseWriter, r *http.Request) {
 		Error(w, http.StatusInternalServerError, "failed to read cost items")
 		return
 	}
-	JSON(w, http.StatusOK, items)
+	hasMore := len(items) > limit
+	if hasMore {
+		items = items[:limit]
+	}
+
+	// Totals come from the database over every expense, so a page of the list
+	// never makes the project's total look smaller than it is.
+	totals := map[string]float64{}
+	totalCount := 0
+	sumRows, err := appState.DB.Pool.Query(ctx, `
+		SELECT currency, COUNT(*), SUM(amount)::float8
+		FROM cost_items
+		WHERE project_id = $1 AND deleted_at IS NULL
+		GROUP BY currency
+	`, projectID)
+	if err == nil {
+		for sumRows.Next() {
+			var currency string
+			var count int
+			var sum float64
+			if sumRows.Scan(&currency, &count, &sum) == nil {
+				totals[currency] = sum
+				totalCount += count
+			}
+		}
+		sumRows.Close()
+	}
+
+	JSON(w, http.StatusOK, map[string]any{
+		"items":       items,
+		"has_more":    hasMore,
+		"total_count": totalCount,
+		"totals":      totals,
+	})
 }
 
 func getCostItem(w http.ResponseWriter, r *http.Request, costItemID string) {

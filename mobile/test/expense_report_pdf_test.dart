@@ -1,12 +1,29 @@
 import 'dart:convert';
 
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pdf/pdf.dart' show TtfParser;
 import 'package:online_prorab/features/projects/project_data_repositories.dart';
 import 'package:online_prorab/features/projects/project_repository.dart';
 import 'package:online_prorab/features/reports/expense_report_pdf.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('the bundled font can draw Kyrgyz letters and punctuation', () async {
+    // The font used to be a 137-character subset: Kyrgyz letters and marks
+    // like / % ? « » were simply missing, and a missing glyph is drawn with
+    // zero width, so neighbouring characters printed on top of each other.
+    final data = await rootBundle.load('assets/fonts/NotoSans-Regular.ttf');
+    final parsed = TtfParser(data);
+    for (final character in 'ӨөҮүҢңЁё/%?«»—№'.split('')) {
+      expect(
+        parsed.charToGlyphIndexMap[character.runes.first] ?? 0,
+        greaterThan(0),
+        reason: 'no glyph for "$character"',
+      );
+    }
+  });
 
   test('builds a Cyrillic PDF with current project expenses', () async {
     final project = RemoteProject(
