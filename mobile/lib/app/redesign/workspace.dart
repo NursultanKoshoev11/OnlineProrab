@@ -27,6 +27,7 @@ class _ProjectWorkspaceState extends State<_ProjectWorkspace> {
   List<RemoteProjectMember> _members = const [];
   RemoteProject? _project;
   StreamSubscription<RealtimeEvent>? _realtimeSubscription;
+  StreamSubscription<void>? _reconnectSubscription;
   Timer? _realtimeReloadDebounce;
 
   RemoteProject get _currentProject => _project ?? widget.project;
@@ -59,6 +60,10 @@ class _ProjectWorkspaceState extends State<_ProjectWorkspace> {
     _realtimeSubscription = widget.deps.realtimeService.events
         .where((event) => event.projectId == _currentProject.id)
         .listen((_) => _scheduleRealtimeReload());
+    // Missed events are not replayed, so a reconnect has to reload.
+    _reconnectSubscription = widget.deps.realtimeService.reconnected.listen(
+      (_) => _scheduleRealtimeReload(),
+    );
     _load(showSpinner: true);
   }
 
@@ -66,6 +71,7 @@ class _ProjectWorkspaceState extends State<_ProjectWorkspace> {
   void dispose() {
     _realtimeReloadDebounce?.cancel();
     _realtimeSubscription?.cancel();
+    _reconnectSubscription?.cancel();
     super.dispose();
   }
 

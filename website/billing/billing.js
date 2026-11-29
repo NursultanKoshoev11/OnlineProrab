@@ -255,9 +255,17 @@
       const endsAt = subscription.ends_at
         ? new Intl.DateTimeFormat("ru-RU", { dateStyle: "long" }).format(new Date(subscription.ends_at))
         : "";
-      elements.currentSubscription.textContent =
-        `Текущий тариф: ${planName(subscription.plan)}. ` +
-        (endsAt ? `Действует до ${endsAt}.` : "");
+      // An expired plan used to be shown as the current one with a date in the
+      // past; say plainly that it has ended.
+      const expired =
+        subscription.status === "expired" ||
+        subscription.status === "canceled" ||
+        subscription.status === "past_due";
+      elements.currentSubscription.textContent = expired
+        ? `Тариф ${planName(subscription.plan)} не активен` +
+          (endsAt ? `: закончился ${endsAt}.` : ".")
+        : `Текущий тариф: ${planName(subscription.plan)}. ` +
+          (endsAt ? `Действует до ${endsAt}.` : "");
       if (sandboxTestMode && checkoutAllowed && elements.yearlyPeriod) {
         billingPeriod = "month";
         elements.yearlyPeriod.checked = false;
@@ -353,10 +361,29 @@
     if (!orderID) return;
     activeCheckoutID = orderID;
     sessionStorage.setItem("stroy.billing.order_id", orderID);
+    // The bank says on the return URL whether the payment went through. Without
+    // reading it, a cancelled payment was polled forever under "the bank is
+    // still processing".
+    if (params.get("payment_result") === "failed") {
+      showNotice(
+        "Платёж не прошёл или был отменён. Можно начать оплату заново.",
+        "error",
+      );
+      await request("/api/v1/subscriptions/checkout/cancel", { method: "POST" }).catch(() => {});
+      clearCheckoutState();
+      return;
+    }
     showNotice("Проверяем статус платежа…");
     await refreshCheckoutStatus(orderID);
+  }
+
+  function clearCheckoutState() {
     if (pollingTimer) window.clearTimeout(pollingTimer);
-    pollingTimer = window.setTimeout(() => refreshCheckoutStatus(orderID), 5000);
+    pollingTimer = 0;
+    sessionStorage.removeItem("stroy.billing.order_id");
+    activeCheckoutID = "";
+    elements.payButton.hidden = false;
+    elements.payButton.disabled = false;
   }
 
   async function refreshCheckoutStatus(orderID) {
@@ -372,25 +399,27 @@
           : "";
         elements.currentSubscription.textContent = `Текущий тариф: ${planName(subscription.plan)}. Действует до ${endsAt}.`;
         if (pollingTimer) window.clearTimeout(pollingTimer);
-        elements.payButton.hidden = false;
-        elements.payButton.disabled = false;
+        pollingTimer = 0;
+        // Leaving an enabled "Оплатить" button right after a confirmed payment
+        // invited a second charge for the same month.
+        elements.payButton.hidden = true;
+        elements.payButton.disabled = true;
         sessionStorage.removeItem("stroy.billing.order_id");
         activeCheckoutID = "";
         return;
       }
       if (result.status === "canceled") {
         showNotice("Счёт отменён или срок его действия закончился. При необходимости создайте новый счёт.", "error");
-        if (pollingTimer) window.clearTimeout(pollingTimer);
-        sessionStorage.removeItem("stroy.billing.order_id");
-        activeCheckoutID = "";
-        elements.payButton.hidden = false;
-        elements.payButton.disabled = false;
+        clearCheckoutState();
       } else {
-        showNotice("Банк ещё обрабатывает платёж. Обновите страницу через несколько секунд, если статус не изменится.");
+        showNotice("Банк ещё обрабатывает платёж. Статус обновляется автоматически.");
         pollingTimer = window.setTimeout(() => refreshCheckoutStatus(orderID), 8000);
       }
     } catch (error) {
-      showNotice(error.message, "error");
+      // One failed request must not stop the checks: the payment may well have
+      // gone through while the connection was down.
+      showNotice(`${error.message} Проверим ещё раз автоматически.`, "error");
+      pollingTimer = window.setTimeout(() => refreshCheckoutStatus(orderID), 10000);
     }
   }
 

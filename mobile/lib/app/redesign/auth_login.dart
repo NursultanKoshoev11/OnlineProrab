@@ -14,12 +14,19 @@ class _LoginScreenState extends State<_LoginScreen> {
   final _phone = TextEditingController(text: '+996');
   final _code = TextEditingController();
   bool _requested = false;
+
+  /// Seconds left before another code may be requested. The server refuses a
+  /// second code within 45 seconds, and without a visible countdown the only
+  /// way out of a wrong or expired code was to guess.
+  int _resendIn = 0;
+  Timer? _resendTimer;
   bool _busy = false;
   String? _error;
   String? _devCode;
 
   @override
   void dispose() {
+    _resendTimer?.cancel();
     _phone.dispose();
     _code.dispose();
     super.dispose();
@@ -164,6 +171,14 @@ class _LoginScreenState extends State<_LoginScreen> {
                 if (_requested) ...[
                   const SizedBox(height: 10),
                   TextButton(
+                    onPressed: _busy || _resendIn > 0 ? null : _resendCode,
+                    child: Text(
+                      _resendIn > 0
+                          ? 'Отправить код снова через $_resendIn с'
+                          : 'Отправить код снова',
+                    ),
+                  ),
+                  TextButton(
                     onPressed: _busy
                         ? null
                         : () => setState(() {
@@ -181,6 +196,40 @@ class _LoginScreenState extends State<_LoginScreen> {
         ),
       ),
     );
+  }
+
+  void _startResendCountdown() {
+    _resendTimer?.cancel();
+    setState(() => _resendIn = 45);
+    _resendTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      setState(() => _resendIn = _resendIn > 0 ? _resendIn - 1 : 0);
+      if (_resendIn == 0) timer.cancel();
+    });
+  }
+
+  Future<void> _resendCode() async {
+    final phone = _phone.text.trim();
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final devCode = await widget.deps.authRepository.requestCode(phone);
+      if (!mounted) return;
+      setState(() {
+        _code.clear();
+        _devCode = !kReleaseMode || widget.deps.offlineDemo ? devCode : null;
+      });
+      _startResendCountdown();
+    } catch (error) {
+      if (mounted) setState(() => _error = _errorText(error));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   Future<void> _submit() async {
@@ -203,6 +252,7 @@ class _LoginScreenState extends State<_LoginScreen> {
           // offline demo uses a fixed, non-secret code.
           _devCode = !kReleaseMode || widget.deps.offlineDemo ? devCode : null;
         });
+        _startResendCountdown();
         return;
       }
       if (_code.text.trim().length != 6) {

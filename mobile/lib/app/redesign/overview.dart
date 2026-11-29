@@ -14,6 +14,7 @@ class _OverviewTab extends StatelessWidget {
 
   final RemoteProject project;
   final List<RemoteCostItem> costs;
+
   /// Totals the server computed over every expense of the project; the local
   /// sum of a loaded page would be smaller on a long project.
   final Map<String, double> serverTotals;

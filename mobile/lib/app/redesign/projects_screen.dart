@@ -21,6 +21,7 @@ class _ProjectsScreenState extends State<_ProjectsScreen> {
   List<IncomingProjectInvite> _invites = const [];
   final Set<String> _inviteActions = {};
   StreamSubscription<RealtimeEvent>? _realtimeSubscription;
+  StreamSubscription<void>? _reconnectSubscription;
   StreamSubscription<Map<String, String>>? _pushOpenSubscription;
   Timer? _realtimeReloadDebounce;
 
@@ -42,6 +43,10 @@ class _ProjectsScreenState extends State<_ProjectsScreen> {
     _loadInvites();
     _realtimeSubscription = widget.deps.realtimeService.events.listen((_) {
       _scheduleRealtimeReload();
+      // Missed events are not replayed, so a reconnect has to reload.
+      _reconnectSubscription = widget.deps.realtimeService.reconnected.listen(
+        (_) => _scheduleRealtimeReload(),
+      );
     });
     // Tapping a notification — an invitation above all — must show the thing
     // it was about, not the list as it was before.
@@ -56,6 +61,7 @@ class _ProjectsScreenState extends State<_ProjectsScreen> {
   void dispose() {
     _realtimeReloadDebounce?.cancel();
     _realtimeSubscription?.cancel();
+    _reconnectSubscription?.cancel();
     _pushOpenSubscription?.cancel();
     _search.dispose();
     super.dispose();

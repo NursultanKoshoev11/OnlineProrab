@@ -31,6 +31,8 @@ class ProjectTeamScreen extends StatefulWidget {
 class _ProjectTeamScreenState extends State<ProjectTeamScreen> {
   late Future<List<RemoteProjectMember>> membersFuture;
   bool _actionInProgress = false;
+  List<PendingProjectInvite> _pendingInvites = const [];
+  final Set<String> _inviteCancelling = {};
   StreamSubscription<RealtimeEvent>? _realtimeSubscription;
   Timer? _realtimeReloadDebounce;
 
@@ -38,6 +40,7 @@ class _ProjectTeamScreenState extends State<ProjectTeamScreen> {
   void initState() {
     super.initState();
     membersFuture = widget.repository.listMembers(widget.projectId);
+    _loadPendingInvites();
     _realtimeSubscription = widget.realtime?.events
         .where((event) => event.projectId == widget.projectId)
         .listen((_) => _scheduleRealtimeRefresh());
@@ -55,6 +58,37 @@ class _ProjectTeamScreenState extends State<ProjectTeamScreen> {
     super.dispose();
   }
 
+  Future<void> _loadPendingInvites() async {
+    if (!widget.canManage) return;
+    try {
+      final invites = await widget.repository.listPendingInvites(
+        widget.projectId,
+      );
+      if (mounted) setState(() => _pendingInvites = invites);
+    } catch (_) {
+      // The member list is the important part of this screen.
+    }
+  }
+
+  Future<void> _cancelInvite(PendingProjectInvite invite) async {
+    if (_inviteCancelling.contains(invite.id)) return;
+    setState(() => _inviteCancelling.add(invite.id));
+    try {
+      await widget.repository.cancelInvite(invite.id);
+      if (!mounted) return;
+      setState(
+        () => _pendingInvites = _pendingInvites
+            .where((item) => item.id != invite.id)
+            .toList(),
+      );
+      _showTeamMessage(context, 'Приглашение отменено');
+    } catch (error) {
+      if (mounted) _showTeamMessage(context, _friendlyTeamError(error));
+    } finally {
+      if (mounted) setState(() => _inviteCancelling.remove(invite.id));
+    }
+  }
+
   void _scheduleRealtimeRefresh() {
     _realtimeReloadDebounce?.cancel();
     _realtimeReloadDebounce = Timer(const Duration(milliseconds: 180), () {
@@ -63,6 +97,7 @@ class _ProjectTeamScreenState extends State<ProjectTeamScreen> {
   }
 
   Future<void> _refresh() async {
+    unawaited(_loadPendingInvites());
     final future = widget.repository.listMembers(widget.projectId);
     setState(() {
       membersFuture = future;
@@ -126,6 +161,42 @@ class _ProjectTeamScreenState extends State<ProjectTeamScreen> {
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
                 const SizedBox(height: 22),
+                if (_pendingInvites.isNotEmpty) ...[
+                  const Text(
+                    'Ожидают ответа',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Приглашение занимает место в тарифе, пока его не приняли. '
+                    'Отмените, если номер указан неверно.',
+                    style: TextStyle(fontSize: 12, color: Color(0xFF6B7A6E)),
+                  ),
+                  const SizedBox(height: 10),
+                  ..._pendingInvites.map(
+                    (invite) => Card(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      child: ListTile(
+                        leading: const Icon(Icons.schedule_rounded),
+                        title: Text(invite.phone),
+                        subtitle: Text('Роль: ${_roleLabel(invite.role)}'),
+                        trailing: _inviteCancelling.contains(invite.id)
+                            ? const SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : TextButton(
+                                onPressed: () => _cancelInvite(invite),
+                                child: const Text('Отменить'),
+                              ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                ],
                 if (members.isEmpty)
                   const _TeamEmptyState()
                 else

@@ -120,6 +120,12 @@ func Run() {
 		defer close(authPrunerDone)
 		httpapi.RunAuthHistoryPruner(rootCtx)
 	}()
+	// A lost payment callback must not leave a paid subscription switched off.
+	paymentReconcilerDone := make(chan struct{})
+	go func() {
+		defer close(paymentReconcilerDone)
+		httpapi.RunSubscriptionPaymentReconciler(rootCtx)
+	}()
 	httpapi.SetCORSAllowedOrigins(cfg.CORSAllowedOrigins)
 	httpapi.SetReadyCheck(func() bool {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -164,6 +170,7 @@ func Run() {
 	}
 	<-deletionWorkerDone
 	<-authPrunerDone
+	<-paymentReconcilerDone
 	slog.Info("api_stopped")
 }
 

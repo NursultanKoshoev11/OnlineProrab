@@ -203,7 +203,9 @@ class _SubscriptionScreenState extends State<_SubscriptionScreen>
           onPressed: _openBilling,
           icon: const Icon(Icons.credit_card_rounded, size: 18),
           label: Text(
-            _currentStatus == 'active' ? 'Продлить подписку' : 'Оплатить подписку',
+            _currentStatus == 'active'
+                ? 'Продлить подписку'
+                : 'Оплатить подписку',
           ),
         ),
         const SizedBox(height: 8),

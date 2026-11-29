@@ -365,6 +365,12 @@ class _ProjectCoverImage extends StatefulWidget {
   State<_ProjectCoverImage> createState() => _ProjectCoverImageState();
 }
 
+/// Covers downloaded in this session, keyed by file id. Every card used to
+/// fetch the full-size image again on each rebuild — typing in the search box
+/// re-downloaded every cover — and a phone photo decoded at full resolution
+/// for a 64-pixel thumbnail could exhaust memory on a cheap device.
+final Map<String, DownloadedProjectFile> _coverCache = {};
+
 class _ProjectCoverImageState extends State<_ProjectCoverImage> {
   late Future<DownloadedProjectFile>? _future;
 
@@ -389,13 +395,18 @@ class _ProjectCoverImageState extends State<_ProjectCoverImage> {
   }
 
   Future<DownloadedProjectFile> _download() async {
+    final cached = _coverCache[widget.fileId];
+    if (cached != null) return cached;
     final service = ProjectFileDownloadService(apiClient: widget.apiClient);
     try {
-      return await service.download(
+      final file = await service.download(
         fileId: widget.fileId,
         fallbackFileName: 'project-cover.jpg',
         fallbackContentType: 'image/jpeg',
       );
+      if (_coverCache.length > 40) _coverCache.clear();
+      _coverCache[widget.fileId] = file;
+      return file;
     } finally {
       service.close();
     }
@@ -459,6 +470,8 @@ class _ProjectCoverImageState extends State<_ProjectCoverImage> {
               file.bytes,
               fit: BoxFit.cover,
               filterQuality: FilterQuality.medium,
+              // Decoded at the size it is drawn at, not at the camera's.
+              cacheWidth: (widget.width * 3).round(),
               errorBuilder: (_, _, _) => const _CoverPlaceholder(),
             );
           },

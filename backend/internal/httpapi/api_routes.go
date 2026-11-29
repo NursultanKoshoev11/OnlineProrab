@@ -15,6 +15,10 @@ func registerAPIRoutes(mux *http.ServeMux) {
 	mux.HandleFunc(api+"/project-members/", requireSubscribed(ProjectMember))
 	mux.HandleFunc(api+"/project-invites", requireSubscribed(CreateProjectInvite))
 	mux.HandleFunc(api+"/project-invites/accept", requireSubscribed(AcceptProjectInvite))
+	// Sent invitations hold a place in the plan, so they have to be visible and
+	// cancellable.
+	mux.HandleFunc(api+"/project-invites/pending", requireSubscribed(PendingProjectInvites))
+	mux.HandleFunc(api+"/project-invites/cancel", requireSubscribed(CancelProjectInvite))
 	// The invitee may have no plan of their own: joining a paid project is allowed.
 	mux.HandleFunc(api+"/project-invites/incoming", requireAuth(IncomingProjectInvites))
 	mux.HandleFunc(api+"/project-invites/incoming/accept", requireAuth(AcceptIncomingProjectInvite))
@@ -49,5 +53,6 @@ func registerAPIRoutes(mux *http.ServeMux) {
 	mux.HandleFunc(api+"/subscriptions/plans", optionalAuth(ListPlans))
 	mux.HandleFunc(api+"/subscriptions/status", requireAuth(SubscriptionStatus))
 	mux.HandleFunc(api+"/subscriptions/checkout", requireAuth(SubscriptionCheckout))
+	mux.HandleFunc(api+"/subscriptions/checkout/cancel", requireAuth(CancelSubscriptionCheckout))
 	mux.HandleFunc(api+"/payments/obank/result", OBankResult)
 }

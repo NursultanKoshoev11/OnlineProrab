@@ -59,6 +59,8 @@ class RealtimeService {
   final Duration maxReconnectDelay;
   final double Function() _random;
 
+  final StreamController<void> _reconnected =
+      StreamController<void>.broadcast();
   final StreamController<RealtimeEvent> _events =
       StreamController<RealtimeEvent>.broadcast();
   StreamSubscription<String>? _lineSubscription;
@@ -70,6 +72,11 @@ class RealtimeService {
   int _failedAttempts = 0;
 
   Stream<RealtimeEvent> get events => _events.stream;
+
+  /// Fires after the stream comes back following a break. Missed events are
+  /// not replayed, so screens have to reload themselves; otherwise a minute
+  /// without network left stale numbers on screen until a manual refresh.
+  Stream<void> get reconnected => _reconnected.stream;
 
   /// Consecutive failed connection attempts since the last success.
   @visibleForTesting
@@ -127,6 +134,9 @@ class RealtimeService {
       final Duration delay;
       switch (result) {
         case _ConnectResult.connected:
+          if (_failedAttempts > 0 && !_reconnected.isClosed) {
+            _reconnected.add(null);
+          }
           _failedAttempts = 0;
           delay = reconnectDelay(0);
         case _ConnectResult.failed:
@@ -255,6 +265,7 @@ class RealtimeService {
     _closed = true;
     stop();
     await _events.close();
+    await _reconnected.close();
   }
 }
 
