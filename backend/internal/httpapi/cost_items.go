@@ -127,6 +127,9 @@ func listCostItems(w http.ResponseWriter, r *http.Request) {
 		Error(w, http.StatusInternalServerError, "failed to read cost items")
 		return
 	}
+	// Release the connection before the totals query: holding both at once
+	// let a dozen expense lists drain the pool.
+	rows.Close()
 	hasMore := len(items) > limit
 	if hasMore {
 		items = items[:limit]

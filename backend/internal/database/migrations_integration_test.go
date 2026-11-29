@@ -2,8 +2,8 @@ package database
 
 import (
 	"context"
+	"github.com/NursultanKoshoev11/OnlineProrab/backend/internal/testsupport"
 	"io"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -12,10 +12,7 @@ import (
 )
 
 func TestApplyMigrationsOnCleanDatabase(t *testing.T) {
-	url := os.Getenv("TEST_DATABASE_URL")
-	if url == "" {
-		t.Skip("TEST_DATABASE_URL is not configured")
-	}
+	url := testsupport.DatabaseURL(t)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -249,10 +246,7 @@ func TestApplyMigrationsOnCleanDatabase(t *testing.T) {
 }
 
 func TestApplyMigrationsUpgradesLegacySchemas(t *testing.T) {
-	url := os.Getenv("TEST_DATABASE_URL")
-	if url == "" {
-		t.Skip("TEST_DATABASE_URL is not configured")
-	}
+	url := testsupport.DatabaseURL(t)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

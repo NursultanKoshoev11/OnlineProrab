@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"fmt"
+	"github.com/NursultanKoshoev11/OnlineProrab/backend/internal/testsupport"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -98,10 +99,7 @@ func TestPruneAuthHistoryDeletesExpiredRowsAcrossBatches(t *testing.T) {
 
 func openSMSAuthTestDB(t *testing.T) *database.DB {
 	t.Helper()
-	url := os.Getenv("TEST_DATABASE_URL")
-	if url == "" {
-		t.Skip("TEST_DATABASE_URL is not configured")
-	}
+	url := testsupport.DatabaseURL(t)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -199,6 +197,17 @@ func openSMSAuthTestDB(t *testing.T) *database.DB {
 			ON expense_ai_search_attempts(user_id, created_at DESC);
 		CREATE INDEX idx_test_expense_ai_search_attempts_created
 			ON expense_ai_search_attempts(created_at);
+		-- The retention pruner also trims the audit log.
+		CREATE TABLE audit_logs (
+			id BIGSERIAL PRIMARY KEY,
+			actor_id UUID,
+			project_id UUID,
+			action TEXT NOT NULL,
+			entity_type TEXT,
+			entity_id TEXT,
+			metadata JSONB,
+			created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+		);
 	`); err != nil {
 		t.Fatalf("create isolated AI search table: %v", err)
 	}

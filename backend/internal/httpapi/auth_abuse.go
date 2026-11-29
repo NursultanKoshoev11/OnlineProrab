@@ -27,6 +27,10 @@ const (
 	authAttemptPruneEvery   = 6 * time.Hour
 	authAttemptPruneRetry   = 15 * time.Minute
 	authAttemptPruneBatch   = 5000
+	// The audit log is written on nearly every change and read only as the last
+	// hundred entries of a project, so without a horizon it grows forever on the
+	// same disk as the database.
+	auditLogRetention = 180 * 24 * time.Hour
 )
 
 var authAttemptPruneMu sync.Mutex
@@ -278,6 +282,17 @@ func pruneAuthHistory(ctx context.Context) error {
 		)
 	`, expenseAISearchRetention); err != nil {
 		return fmt.Errorf("AI search attempts: %w", err)
+	}
+	if err := deleteExpiredAuthRows(ctx, `
+		DELETE FROM audit_logs
+		WHERE id IN (
+			SELECT id FROM audit_logs
+			WHERE created_at < now() - make_interval(secs => $1)
+			ORDER BY created_at
+			LIMIT $2
+		)
+	`, auditLogRetention); err != nil {
+		return fmt.Errorf("audit logs: %w", err)
 	}
 	return nil
 }

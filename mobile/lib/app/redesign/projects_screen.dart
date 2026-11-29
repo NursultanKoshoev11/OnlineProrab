@@ -43,11 +43,13 @@ class _ProjectsScreenState extends State<_ProjectsScreen> {
     _loadInvites();
     _realtimeSubscription = widget.deps.realtimeService.events.listen((_) {
       _scheduleRealtimeReload();
-      // Missed events are not replayed, so a reconnect has to reload.
-      _reconnectSubscription = widget.deps.realtimeService.reconnected.listen(
-        (_) => _scheduleRealtimeReload(),
-      );
     });
+    // Missed events are not replayed, so a reconnect has to reload. Subscribed
+    // once here: doing it inside the event handler leaked a listener, and the
+    // closure it held, for every event the screen ever received.
+    _reconnectSubscription = widget.deps.realtimeService.reconnected.listen(
+      (_) => _scheduleRealtimeReload(),
+    );
     // Tapping a notification — an invitation above all — must show the thing
     // it was about, not the list as it was before.
     _pushOpenSubscription = widget
