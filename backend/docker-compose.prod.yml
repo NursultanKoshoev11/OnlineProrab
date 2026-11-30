@@ -15,6 +15,11 @@ services:
       STORAGE_DRIVER: s3
       TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:?TRUSTED_PROXY_CIDRS is required}
       UPLOAD_DIR: /data/uploads
+      # Where multipart uploads spill the part they do not keep in memory.
+      # The default is /tmp, which here is a 64 MB tmpfs — RAM, and room for
+      # about six 10 MB photos, so beyond that simultaneous uploads were
+      # rejected. This volume is on disk.
+      TMPDIR: /data/uploads/incoming
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-10}
       S3_REGION: ${S3_REGION:?S3_REGION is required}
       S3_BUCKET: ${S3_BUCKET:?S3_BUCKET is required}
