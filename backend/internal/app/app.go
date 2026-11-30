@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -18,6 +20,40 @@ import (
 	"github.com/NursultanKoshoev11/OnlineProrab/backend/internal/sms"
 	"github.com/NursultanKoshoev11/OnlineProrab/backend/internal/storage"
 )
+
+// prepareUploadScratchDir makes sure the directory Go writes multipart spill
+// files into exists, and clears what a previous crash left behind.
+//
+// A multipart upload keeps only the first megabyte in memory and spills the
+// rest to os.TempDir(). In production that used to be a 64 MB tmpfs, which is
+// RAM and holds about six 10 MB photos: beyond that, uploads were rejected
+// while the request was still arriving. Pointing TMPDIR at the disk-backed
+// uploads volume keeps memory flat and bounds concurrent uploads by disk
+// instead. Go does not create the directory, so this does.
+func prepareUploadScratchDir() {
+	dir := os.TempDir()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		slog.Error("upload_scratch_dir_unavailable", "dir", dir, "error", err)
+		os.Exit(1)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		slog.Warn("upload_scratch_dir_unreadable", "dir", dir, "error", err)
+		return
+	}
+	removed := 0
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasPrefix(entry.Name(), "multipart-") {
+			continue
+		}
+		if err := os.Remove(filepath.Join(dir, entry.Name())); err == nil {
+			removed++
+		}
+	}
+	if removed > 0 {
+		slog.Info("upload_scratch_files_cleared", "dir", dir, "count", removed)
+	}
+}
 
 func Run() {
 	observability.Configure(os.Getenv("APP_ENV"))
@@ -64,6 +100,8 @@ func Run() {
 		slog.Error("sms_provider_missing")
 		os.Exit(1)
 	}
+
+	prepareUploadScratchDir()
 
 	var fileStore storage.ObjectStore
 	var storageErr error
