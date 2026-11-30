@@ -263,11 +263,14 @@ func CreateProjectWithCover(w http.ResponseWriter, r *http.Request) {
 	if maxBytes <= 0 {
 		maxBytes = 10 * 1024 * 1024
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxBytes+uploadMultipartOverhead)
-	if err := r.ParseMultipartForm(maxBytes + uploadMultipartOverhead); err != nil {
-		Error(w, http.StatusBadRequest, "invalid multipart upload or file too large")
+	if !readUploadBody(w, r, maxBytes) {
 		return
 	}
+	defer func() {
+		if r.MultipartForm != nil {
+			_ = r.MultipartForm.RemoveAll()
+		}
+	}()
 
 	name := strings.TrimSpace(r.FormValue("name"))
 	address := strings.TrimSpace(r.FormValue("address"))
@@ -304,7 +307,9 @@ func CreateProjectWithCover(w http.ResponseWriter, r *http.Request) {
 	}
 
 	userID := userIDFromContext(r.Context())
-	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	// Writing the cover to object storage happens inside this budget, and a
+	// busy pool plus a 10 MB image does not fit in fifteen seconds.
+	ctx, cancel := context.WithTimeout(r.Context(), uploadWorkTimeout)
 	defer cancel()
 	tx, err := appState.DB.Pool.Begin(ctx)
 	if err != nil {
