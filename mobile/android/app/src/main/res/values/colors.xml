@@ -1,2 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>#087A3D<color name="ic_launcher_background">#087A3D</color>#087A3D</resources>
+<resources>
+    <color name="ic_launcher_background">#087A3D</color>
+    <!-- Accent Android applies to the notification icon and app name. -->
+    <color name="notification_accent">#087A3D</color>
+</resources>

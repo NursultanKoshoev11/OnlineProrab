@@ -35,6 +35,13 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 	JSON(w, status, value)
 }
 
+// NoContent answers 204. A 204 may not carry a body, so net/http refuses the
+// write and logs "request method or response status code does not allow body"
+// for every call that sent one through JSON.
+func NoContent(w http.ResponseWriter) {
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func Error(w http.ResponseWriter, status int, message string) {
 	JSON(w, status, ErrorResponse{Error: message, Code: errorCodes[message]})
 }

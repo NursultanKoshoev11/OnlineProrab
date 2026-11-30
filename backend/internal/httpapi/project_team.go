@@ -202,11 +202,30 @@ func CreateProjectInvite(w http.ResponseWriter, r *http.Request) {
 		VALUES ($1, $2, 'invite', 'project_member', jsonb_build_object('phone', $3::text, 'role', $4::text))
 	`, actorID, req.ProjectID, req.Phone, req.Role)
 
-	publishProjectEvent(req.ProjectID, "project_member", "", "invited")
+	// The invitee is not a project member yet, so the membership fan-out would
+	// skip exactly the person who needs to know: the banner only appeared after
+	// a restart. Send the event to their account as well, when the phone has
+	// one. The response still says nothing about whether it does.
+	publishProjectEvent(req.ProjectID, "project_member", "", "invited", accountIDForPhone(ctx, req.Phone))
 	// An existing account joins only after accepting in the app; tell it.
 	notifyInvitedAccount(req.Phone, req.ProjectID, actorID)
 	// Same response whether or not the phone has a STROY account.
 	JSON(w, http.StatusCreated, projectInviteResponse(token))
+}
+
+// accountIDForPhone returns the account behind a normalized phone number, or an
+// empty string when the number has none. Used to address a realtime event to
+// someone who is not a project member yet; publishing ignores an empty id.
+func accountIDForPhone(ctx context.Context, phone string) string {
+	if appState.DB == nil || appState.DB.Pool == nil {
+		return ""
+	}
+	var userID string
+	if err := appState.DB.Pool.QueryRow(ctx,
+		`SELECT id::text FROM users WHERE phone = $1`, phone).Scan(&userID); err != nil {
+		return ""
+	}
+	return userID
 }
 
 const (

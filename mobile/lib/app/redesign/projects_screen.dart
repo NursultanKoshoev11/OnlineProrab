@@ -56,7 +56,40 @@ class _ProjectsScreenState extends State<_ProjectsScreen> {
         .deps
         .pushNotificationService
         .openedNotifications
-        .listen((_) => _scheduleRealtimeReload());
+        .listen((data) => unawaited(_handleOpenedNotification(data)));
+  }
+
+  /// Lands a tapped notification on what it was about.
+  ///
+  /// The list is reloaded either way, because an invitation appears there. An
+  /// expense notification also opens its project, which is what the user
+  /// tapped for — but only while they are still on the list: pushing a screen
+  /// over a form they are filling in would throw their work away.
+  Future<void> _handleOpenedNotification(Map<String, String> data) async {
+    await _reload();
+    if (!mounted) return;
+    if (data['type'] != 'cost_item_created') return;
+    final projectId = (data['project_id'] ?? '').trim();
+    if (projectId.isEmpty) return;
+    if (!(ModalRoute.of(context)?.isFirst ?? false)) return;
+    RemoteProject? found;
+    for (final project in _loaded ?? const <RemoteProject>[]) {
+      if (project.id == projectId) {
+        found = project;
+        break;
+      }
+    }
+    final target = found;
+    if (target == null) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => _ProjectWorkspace(
+          project: target,
+          deps: widget.deps,
+          session: widget.session,
+        ),
+      ),
+    );
   }
 
   @override

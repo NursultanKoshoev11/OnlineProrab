@@ -9,11 +9,19 @@ class ApiClient {
   ApiClient({
     http.Client? httpClient,
     Duration timeout = const Duration(seconds: 15),
+    Duration retryBackoff = const Duration(seconds: 1),
   }) : _httpClient = httpClient ?? http.Client(),
-       _timeout = timeout;
+       _timeout = timeout,
+       _retryBackoff = retryBackoff;
 
   final http.Client _httpClient;
   final Duration _timeout;
+
+  /// First pause between retries of the two session requests that must not be
+  /// lost: the bootstrap exchange and the token refresh. Tests pass
+  /// [Duration.zero]; three attempts with this default stay inside both the
+  /// bootstrap token's two-minute lifetime and the server's reuse grace.
+  final Duration _retryBackoff;
   final StreamController<void> _subscriptionExpiredController =
       StreamController<void>.broadcast();
 
@@ -89,12 +97,22 @@ class ApiClient {
     return data;
   }
 
+  /// Exchanges the single-use bootstrap token from SMS verification for a real
+  /// session.
+  ///
+  /// The SMS code is already consumed by the time this runs, and the bootstrap
+  /// token lives only two minutes, so losing this one request used to cost the
+  /// user a whole new code — one of six they get per hour. A transient failure
+  /// is therefore retried while the token is still alive; a definitive answer
+  /// from the server is surfaced at once.
   Future<ApiSessionTokens> createRefreshSession({
     String deviceName = 'mobile',
   }) async {
-    final data = await _postJson('/api/v1/auth/session', {
-      'device_name': deviceName,
-    }, retry: false);
+    final data = await _withRetries(
+      () => _postJson('/api/v1/auth/session', {
+        'device_name': deviceName,
+      }, retry: false),
+    );
     final access = data['access_token']?.toString() ?? '';
     final token = data['refresh_token']?.toString() ?? '';
     if (access.isEmpty || token.isEmpty) {
@@ -532,6 +550,31 @@ class ApiClient {
     return retried;
   }
 
+  /// Retries [request] while the failure is transient.
+  ///
+  /// Used for the two session requests whose loss costs the user their login:
+  /// the bootstrap exchange and the token refresh. Three attempts, so the worst
+  /// case (two 15-second timeouts plus the pauses) stays under the bootstrap
+  /// token's two-minute lifetime and the server's reuse grace. A definitive
+  /// answer from the server — including the 401 that means the token was
+  /// already consumed — is returned at once, because repeating cannot help.
+  Future<T> _withRetries<T>(Future<T> Function() request) async {
+    const attempts = 3;
+    for (var attempt = 1; ; attempt++) {
+      try {
+        return await request();
+      } on ApiException catch (error) {
+        final transient =
+            error.statusCode == 0 ||
+            error.statusCode == 408 ||
+            error.statusCode == 429 ||
+            error.statusCode >= 500;
+        if (!transient || attempt >= attempts) rethrow;
+        await Future<void>.delayed(_retryBackoff * attempt);
+      }
+    }
+  }
+
   Future<http.Response> _perform(
     Future<http.Response> Function() request, {
     Duration? timeout,
@@ -559,7 +602,16 @@ class ApiClient {
   /// Returns false only when the server definitively rejected the refresh
   /// token (400/401/403). Network errors, timeouts, rate limits and server
   /// errors throw [ApiException] so callers keep the stored session.
-  Future<bool> _doRefreshTokens() async {
+  ///
+  /// A lost response is the dangerous case: the server rotated the token but
+  /// this client never saw the new one, so it keeps presenting the old one. The
+  /// server accepts that as a retry only for a short while, and after that it
+  /// revokes the session as suspected theft — a full login by SMS. Retrying
+  /// right away, inside that window, turns the lost response back into a
+  /// success.
+  Future<bool> _doRefreshTokens() => _withRetries(_refreshTokensOnce);
+
+  Future<bool> _refreshTokensOnce() async {
     final token = refreshToken;
     if (token == null || token.isEmpty) return false;
 

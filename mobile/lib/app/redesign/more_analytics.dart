@@ -63,13 +63,13 @@ class _MoreTab extends StatelessWidget {
           subtitle: 'Владелец оплачивает доступ команды',
           onTap: onOpenSubscription,
           children: const [
-            // The plan, its limits and the payment methods belong to the
-            // subscription screen, which reads them from the server; a fixed
-            // "Pro · до 5 участников" here was wrong on every other plan.
+            // The plan and its limits belong to the subscription screen, which
+            // reads them from the server; a fixed "Pro · до 5 участников" here
+            // was wrong on every other plan.
             _InfoRow(
               icon: Icons.people_alt_outlined,
               title: 'Тариф и лимиты',
-              subtitle: 'Открыть подписку и оплату',
+              subtitle: 'Статус подписки и доступ команды',
             ),
           ],
         ),

@@ -43,20 +43,31 @@ async function postJSON(path, body) {
   return payload;
 }
 
-function requestErrorMessage(error) {
+// The two steps of this form share one mapper, so it needs to know which one
+// failed: the same 429 means "wait out the cooldown" when asking for a code and
+// "that code is spent, ask for a new one" when checking one.
+function requestErrorMessage(error, step) {
   if (error.status === 404) {
-    return "Аккаунт с этим номером не найден.";
+    return "Аккаунт с этим номером не найден. Проверьте номер — код остался действительным.";
   }
   if (error.status === 429) {
-    return "Слишком много запросов. Подождите и попробуйте снова.";
+    return step === "code"
+      ? "Слишком много попыток. Запросите новый код."
+      : "Код уже отправлен. Подождите немного и попробуйте снова.";
   }
   if (error.status === 503 || error.status === 502) {
     return "Сервис SMS временно недоступен. Попробуйте позже или обратитесь в поддержку.";
   }
-  return (
-    error.message ||
-    "Не удалось отправить SMS-код. Проверьте номер и попробуйте снова."
-  );
+  // The API answers 401 with the English "invalid or expired code"; this form
+  // is shared with the phone step, so without this the user read the raw
+  // technical text.
+  if (error.status === 401) {
+    return "Неверный или устаревший код. Проверьте код или запросите новый.";
+  }
+  if (/[А-Яа-яЁё]/.test(error.message || "")) {
+    return error.message;
+  }
+  return "Не удалось выполнить запрос. Проверьте номер и попробуйте снова.";
 }
 
 async function requestCode() {
@@ -81,7 +92,7 @@ async function requestCode() {
     codeInput.focus();
     setStatus("Если номер введён верно, SMS-код скоро придёт.");
   } catch (error) {
-    setStatus(requestErrorMessage(error), true);
+    setStatus(requestErrorMessage(error, "phone"), true);
   } finally {
     requestButton.disabled = false;
     resendButton.disabled = false;
@@ -122,7 +133,7 @@ codeForm.addEventListener("submit", async (event) => {
       "Номер подтверждён. Проверьте предупреждение и подтвердите удаление.",
     );
   } catch (error) {
-    setStatus(requestErrorMessage(error), true);
+    setStatus(requestErrorMessage(error, "code"), true);
   } finally {
     verifyButton.disabled = false;
   }

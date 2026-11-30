@@ -462,7 +462,12 @@ class _AuthGateState extends State<_AuthGate> {
               onSignOut: widget.authRepository.signOut,
               onDeleteAccount: widget.authRepository.deleteAccount,
               onSubscriptionRenewed: () {
-                if (mounted) setState(() => _subscriptionExpired = false);
+                if (!mounted) return;
+                // Realtime was stopped when the subscription lapsed; without
+                // starting it again, live updates stayed dead after a renewal
+                // until the app was restarted.
+                if (!widget.offlineDemo) widget.realtimeService.start();
+                setState(() => _subscriptionExpired = false);
               },
             );
           }

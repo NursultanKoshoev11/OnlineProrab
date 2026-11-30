@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shown in the Android notification settings for the app. -->
+    <string name="project_notification_channel_name">Объекты и расходы</string>
+    <string name="project_notification_channel_description">Новые расходы, задачи и приглашения в ваших объектах.</string>
+</resources>

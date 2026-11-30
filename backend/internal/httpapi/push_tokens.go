@@ -113,7 +113,7 @@ func PushTokens(w http.ResponseWriter, r *http.Request) {
 			Error(w, http.StatusInternalServerError, "failed to register push token")
 			return
 		}
-		JSON(w, http.StatusNoContent, nil)
+		NoContent(w)
 	case http.MethodDelete:
 		var req pushTokenRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -132,7 +132,7 @@ func PushTokens(w http.ResponseWriter, r *http.Request) {
 			Error(w, http.StatusInternalServerError, "failed to remove push token")
 			return
 		}
-		JSON(w, http.StatusNoContent, nil)
+		NoContent(w)
 	default:
 		Error(w, http.StatusMethodNotAllowed, "method not allowed")
 	}

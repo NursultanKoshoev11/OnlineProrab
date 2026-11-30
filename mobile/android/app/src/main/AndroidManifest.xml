@@ -55,6 +55,19 @@
         <meta-data
             android:name="firebase_messaging_installation_id_enabled"
             android:value="true" />
+        <!-- Without these three, a push arrives under Firebase's generic
+             "Miscellaneous" heading with the launcher icon flattened into a
+             white square. The channel is created in MainActivity; its id must
+             stay in step with PROJECT_NOTIFICATION_CHANNEL_ID there. -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="stroy_project_updates" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_notification" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_color"
+            android:resource="@color/notification_accent" />
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and
