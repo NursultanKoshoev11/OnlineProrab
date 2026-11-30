@@ -178,37 +178,19 @@ class _SubscriptionScreenState extends State<_SubscriptionScreen>
     );
   }
 
-  Future<void> _openBilling() async {
-    try {
-      final opened = await launchUrl(
-        Uri.parse(AppConfig.billingUrl),
-        mode: LaunchMode.externalApplication,
-      );
-      if (!opened && mounted) {
-        _toast(context, 'Не удалось открыть страницу оплаты.');
-      }
-    } catch (_) {
-      if (mounted) _toast(context, 'Не удалось открыть страницу оплаты.');
-    }
-  }
-
-  /// An expired account used to be offered only sign-out and deletion. Payment
-  /// happens on the website, and support has to stay reachable precisely when
-  /// the plan has lapsed.
+  /// Support has to stay reachable precisely when the plan has lapsed, so this
+  /// screen keeps that one action.
+  ///
+  /// It deliberately offers no payment button and no link to the billing page:
+  /// App Store Review 3.1.1 and Google Play's Payments policy forbid an app
+  /// from steering customers to a purchase outside the store's own billing, and
+  /// an external checkout link is the usual reason such a build is rejected.
+  /// Renewal is handled outside the app; selling the subscription inside it
+  /// requires StoreKit and Play Billing instead.
   Widget _buildPaymentActions() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        FilledButton.icon(
-          onPressed: _openBilling,
-          icon: const Icon(Icons.credit_card_rounded, size: 18),
-          label: Text(
-            _currentStatus == 'active'
-                ? 'Продлить подписку'
-                : 'Оплатить подписку',
-          ),
-        ),
-        const SizedBox(height: 8),
         OutlinedButton.icon(
           onPressed: () {
             Navigator.of(context).push(
@@ -221,10 +203,12 @@ class _SubscriptionScreenState extends State<_SubscriptionScreen>
           label: const Text('Написать в поддержку'),
         ),
         const SizedBox(height: 6),
-        const Text(
-          'Оплата проходит на сайте stroy.com.kg: вход по номеру телефона, '
-          'оплата картой или через банковское приложение.',
-          style: TextStyle(color: _muted, fontSize: 11, height: 1.4),
+        Text(
+          _currentStatus == 'active'
+              ? 'Продление доступа происходит вне приложения. Если нужна '
+                    'помощь, напишите в поддержку.'
+              : 'Чтобы восстановить доступ, напишите в поддержку.',
+          style: const TextStyle(color: _muted, fontSize: 11, height: 1.4),
         ),
       ],
     );

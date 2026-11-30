@@ -176,6 +176,56 @@ func TestLogoutFallsBackToRefreshTokenWhenAccessTokenExpired(t *testing.T) {
 	}
 }
 
+func TestLogoutRevokesASessionPresentedWithARotatedOutToken(t *testing.T) {
+	db := openSMSAuthTestDB(t)
+	previousState := appState
+	defer func() { appState = previousState }()
+	appState = State{DB: db, JWTSecret: "session-test-signing-key-1234567890", AccessTokenTTL: -time.Minute}
+
+	userID := insertExpenseAIRateLimitTestUser(t, context.Background())
+	rotatedOut, err := newRefreshToken()
+	if err != nil {
+		t.Fatalf("create rotated-out token: %v", err)
+	}
+	current, err := newRefreshToken()
+	if err != nil {
+		t.Fatalf("create current token: %v", err)
+	}
+	// The shape left behind by a rotation whose response never reached the
+	// app: it still holds the previous token.
+	if _, err := db.Pool.Exec(context.Background(), `
+		INSERT INTO refresh_sessions (user_id, token_hash, previous_token_hash, expires_at)
+		VALUES ($1, $2, $3, now() + interval '1 day')
+	`, userID, hashRefreshToken(current), hashRefreshToken(rotatedOut)); err != nil {
+		t.Fatalf("create refresh session: %v", err)
+	}
+
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/auth/session/logout", strings.NewReader(`{"refresh_token":"`+rotatedOut+`"}`))
+	response := httptest.NewRecorder()
+	LogoutSession(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("logout with a rotated-out token failed: %d %s", response.Code, response.Body.String())
+	}
+
+	// The answer used to be "logged_out" while nothing was revoked, so the app
+	// cleared itself and the session stayed usable for up to 60 days.
+	var revoked bool
+	if err := db.Pool.QueryRow(context.Background(), `
+		SELECT revoked_at IS NOT NULL FROM refresh_sessions WHERE user_id = $1
+	`, userID).Scan(&revoked); err != nil {
+		t.Fatalf("read session after logout: %v", err)
+	}
+	if !revoked {
+		t.Fatal("logout answered OK without revoking the session")
+	}
+	refreshRequest := httptest.NewRequest(http.MethodPost, "/api/v1/auth/session/refresh", strings.NewReader(`{"refresh_token":"`+current+`"}`))
+	refreshResponse := httptest.NewRecorder()
+	RefreshSession(refreshResponse, refreshRequest)
+	if refreshResponse.Code != http.StatusUnauthorized {
+		t.Fatalf("current token survived logout: %d", refreshResponse.Code)
+	}
+}
+
 func TestNewRefreshTokenIsRandomAndLongEnough(t *testing.T) {
 	first, err := newRefreshToken()
 	if err != nil {

@@ -5,6 +5,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:online_prorab/firebase_options.dart';
 import 'package:online_prorab/services/api_client.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 @pragma('vm:entry-point')
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
@@ -112,17 +113,57 @@ class PushNotificationService {
     );
   }
 
+  /// Tells the server to stop sending to this device.
+  ///
+  /// The id is read back from disk when this launch never saw it — push
+  /// initialization may have failed, permission may have been refused, or the
+  /// user may sign out before Firebase answers with the installation id. Giving
+  /// up in those cases left a registration from an earlier launch in place, and
+  /// a shared site tablet kept receiving an account's notifications after that
+  /// account had signed out.
   Future<void> unregisterForSession() async {
-    final installationId = _installationId?.trim();
-    if (!_initialized || installationId == null || installationId.isEmpty) {
-      return;
+    var installationId = _installationId?.trim() ?? '';
+    if (installationId.isEmpty) {
+      installationId = (await _loadStoredInstallationId())?.trim() ?? '';
     }
+    if (installationId.isEmpty) return;
     try {
       await _apiClient.unregisterPushInstallationId(installationId);
+      await _forgetStoredInstallationId();
     } catch (_) {
       // Logout and account deletion must continue when push cleanup is down.
+      // The id stays on disk so the next sign-out can retry it.
     }
   }
+
+  Future<String?> _loadStoredInstallationId() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getString(_installationIdKey);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _storeInstallationId(String value) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_installationIdKey, value);
+    } catch (_) {
+      // Only a fallback for sign-out; the in-memory id covers this launch.
+    }
+  }
+
+  Future<void> _forgetStoredInstallationId() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_installationIdKey);
+    } catch (_) {
+      // Keeping a stale id only costs one redundant unregister call.
+    }
+  }
+
+  static const _installationIdKey = 'push_installation_id';
 
   Future<void> _registerWithRetry(
     FirebaseMessaging messaging, {
@@ -166,6 +207,9 @@ class PushNotificationService {
     final value = registrationId.trim();
     if (value.isEmpty) return;
     _installationId = value;
+    // Remembered so signing out can unregister even when a later launch never
+    // reaches the registration callback.
+    await _storeInstallationId(value);
     final platform = defaultTargetPlatform == TargetPlatform.iOS
         ? 'ios'
         : 'android';

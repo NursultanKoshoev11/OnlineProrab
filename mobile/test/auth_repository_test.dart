@@ -383,4 +383,183 @@ void main() {
     expect(refreshCalls, 0);
     expect(apiClient.refreshToken, 'refresh-new');
   });
+
+  test(
+    'a lost session exchange is retried instead of burning the code',
+    () async {
+      var sessionCalls = 0;
+      var verifyCalls = 0;
+      final apiClient = ApiClient(
+        retryBackoff: Duration.zero,
+        httpClient: MockClient((request) async {
+          if (request.url.path == '/api/v1/auth/sms/verify') {
+            verifyCalls++;
+            return http.Response(
+              jsonEncode({'access_token': 'bootstrap-1'}),
+              200,
+            );
+          }
+          if (request.url.path == '/api/v1/auth/session') {
+            sessionCalls++;
+            if (sessionCalls == 1) {
+              return http.Response(jsonEncode({'error': 'busy'}), 503);
+            }
+            return http.Response(
+              jsonEncode({
+                'access_token': 'session-1',
+                'refresh_token': 'refresh-1',
+              }),
+              201,
+            );
+          }
+          return http.Response(jsonEncode({'error': 'not found'}), 404);
+        }),
+      );
+      final repository = AuthRepository(
+        apiClient: apiClient,
+        sessionStore: SessionStore(storage: MemorySecureStore()),
+      );
+
+      final session = await repository.verifyCode('+996700000000', '123456');
+
+      expect(session.refreshToken, 'refresh-1');
+      expect(sessionCalls, 2);
+      // The code was verified once; the retry spent the bootstrap token only.
+      expect(verifyCalls, 1);
+    },
+  );
+
+  test('a failed session exchange resumes without a new code', () async {
+    var sessionCalls = 0;
+    var verifyCalls = 0;
+    final apiClient = ApiClient(
+      retryBackoff: Duration.zero,
+      httpClient: MockClient((request) async {
+        if (request.url.path == '/api/v1/auth/sms/verify') {
+          verifyCalls++;
+          return http.Response(
+            jsonEncode({'access_token': 'bootstrap-2'}),
+            200,
+          );
+        }
+        if (request.url.path == '/api/v1/auth/session') {
+          sessionCalls++;
+          if (sessionCalls <= 3) {
+            return http.Response(jsonEncode({'error': 'gateway'}), 502);
+          }
+          expect(request.headers['Authorization'], 'Bearer bootstrap-2');
+          return http.Response(
+            jsonEncode({
+              'access_token': 'session-2',
+              'refresh_token': 'refresh-2',
+            }),
+            201,
+          );
+        }
+        return http.Response(jsonEncode({'error': 'not found'}), 404);
+      }),
+    );
+    final repository = AuthRepository(
+      apiClient: apiClient,
+      sessionStore: SessionStore(storage: MemorySecureStore()),
+    );
+
+    // Three attempts fail, so the first login attempt gives up.
+    await expectLater(
+      repository.verifyCode('+996700000000', '123456'),
+      throwsA(isA<ApiException>()),
+    );
+    expect(verifyCalls, 1);
+
+    // Pressing "Войти" again must not spend the already-consumed code: the
+    // bootstrap token is still alive and finishes the login.
+    final session = await repository.verifyCode('+996700000000', '123456');
+
+    expect(session.refreshToken, 'refresh-2');
+    expect(verifyCalls, 1);
+  });
+
+  test('a new code starts the login over', () async {
+    var verifyCalls = 0;
+    final apiClient = ApiClient(
+      retryBackoff: Duration.zero,
+      httpClient: MockClient((request) async {
+        if (request.url.path == '/api/v1/auth/sms/request') {
+          return http.Response(jsonEncode(<String, Object?>{}), 200);
+        }
+        if (request.url.path == '/api/v1/auth/sms/verify') {
+          verifyCalls++;
+          return http.Response(
+            jsonEncode({'access_token': 'bootstrap-$verifyCalls'}),
+            200,
+          );
+        }
+        if (request.url.path == '/api/v1/auth/session') {
+          if (verifyCalls < 2) {
+            return http.Response(jsonEncode({'error': 'busy'}), 503);
+          }
+          expect(request.headers['Authorization'], 'Bearer bootstrap-2');
+          return http.Response(
+            jsonEncode({
+              'access_token': 'session-3',
+              'refresh_token': 'refresh-3',
+            }),
+            201,
+          );
+        }
+        return http.Response(jsonEncode({'error': 'not found'}), 404);
+      }),
+    );
+    final repository = AuthRepository(
+      apiClient: apiClient,
+      sessionStore: SessionStore(storage: MemorySecureStore()),
+    );
+
+    await expectLater(
+      repository.verifyCode('+996700000000', '111111'),
+      throwsA(isA<ApiException>()),
+    );
+    await repository.requestCode('+996700000000');
+    final session = await repository.verifyCode('+996700000000', '222222');
+
+    expect(session.refreshToken, 'refresh-3');
+    // The kept token belonged to the previous code and must not be reused.
+    expect(verifyCalls, 2);
+  });
+
+  test(
+    'a transient refresh failure is retried, not treated as logout',
+    () async {
+      var refreshCalls = 0;
+      final apiClient = ApiClient(
+        retryBackoff: Duration.zero,
+        httpClient: MockClient((request) async {
+          if (request.url.path == '/api/v1/auth/session/refresh') {
+            refreshCalls++;
+            if (refreshCalls == 1) {
+              return http.Response(jsonEncode({'error': 'gateway'}), 502);
+            }
+            return http.Response(
+              jsonEncode({
+                'access_token': 'access-fresh',
+                'refresh_token': 'refresh-fresh',
+              }),
+              200,
+            );
+          }
+          if (request.url.path == '/api/v1/projects') {
+            if (request.headers['Authorization'] == 'Bearer access-stale') {
+              return http.Response(jsonEncode({'error': 'expired'}), 401);
+            }
+            return http.Response(jsonEncode([]), 200);
+          }
+          return http.Response(jsonEncode({'error': 'not found'}), 404);
+        }),
+      )..setTokens(accessToken: 'access-stale', refreshToken: 'refresh-stale');
+
+      expect(await apiClient.listProjects(), isEmpty);
+      expect(refreshCalls, 2);
+      expect(apiClient.refreshToken, 'refresh-fresh');
+    },
+  );
 }

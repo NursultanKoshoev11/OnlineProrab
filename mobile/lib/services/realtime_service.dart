@@ -189,6 +189,13 @@ class RealtimeService {
       if (response.statusCode == 401 && _isCurrent(generation)) {
         await _apiClient.refreshAccessToken();
       }
+      if (response.statusCode == 403 || response.statusCode == 429) {
+        // A lapsed subscription (403) or the server's connection ceiling (429)
+        // will not clear in two seconds, and the stream is behind both. Go
+        // straight to the longest backoff instead of knocking once a second
+        // while the renewal screen is up.
+        _failedAttempts = 30;
+      }
       throw ApiException(
         response.statusCode,
         'Не удалось обновить данные в реальном времени (код '

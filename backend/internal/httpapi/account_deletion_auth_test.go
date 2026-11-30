@@ -76,6 +76,7 @@ func TestVerifyAccountDeletionSMSCodeDoesNotMutateAccountOrAcceptInvites(t *test
 	if acceptedInvites != 0 {
 		t.Fatalf("deletion verification accepted %d project invitations", acceptedInvites)
 	}
+	// This account exists, so the code is spent as usual.
 	var consumedCodes int
 	if err := db.Pool.QueryRow(context.Background(), `SELECT COUNT(*) FROM sms_login_codes WHERE phone = $1 AND consumed_at IS NOT NULL`, phone).Scan(&consumedCodes); err != nil {
 		t.Fatalf("read SMS code after verification: %v", err)
@@ -205,7 +206,7 @@ func TestRequireAuthRejectsAccessTokenAfterAccountDeletion(t *testing.T) {
 	}
 }
 
-func TestVerifyAccountDeletionSMSCodeConsumesCodeWithoutCreatingMissingAccount(t *testing.T) {
+func TestVerifyAccountDeletionSMSCodeKeepsCodeUsableWhenAccountIsMissing(t *testing.T) {
 	db := openSMSAuthTestDB(t)
 	oldState := appState
 	defer func() { appState = oldState }()
@@ -236,11 +237,14 @@ func TestVerifyAccountDeletionSMSCodeConsumesCodeWithoutCreatingMissingAccount(t
 	if accounts != 0 {
 		t.Fatalf("deletion verification created %d accounts", accounts)
 	}
+	// A typo in one's own number must not cost the code: there is no account
+	// to protect, and the user would otherwise wait out the cooldown and spend
+	// one of six hourly codes for nothing.
 	var consumedCodes int
 	if err := db.Pool.QueryRow(context.Background(), `SELECT COUNT(*) FROM sms_login_codes WHERE phone = $1 AND consumed_at IS NOT NULL`, phone).Scan(&consumedCodes); err != nil {
 		t.Fatalf("read SMS code after verification: %v", err)
 	}
-	if consumedCodes != 1 {
-		t.Fatalf("expected the deletion SMS code to be consumed, got %d consumed codes", consumedCodes)
+	if consumedCodes != 0 {
+		t.Fatalf("expected the deletion SMS code to stay usable, got %d consumed codes", consumedCodes)
 	}
 }

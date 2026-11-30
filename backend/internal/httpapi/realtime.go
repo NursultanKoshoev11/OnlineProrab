@@ -37,7 +37,13 @@ type realtimeHub struct {
 }
 
 const (
-	maxRealtimeConnections        = 256
+	// Process-wide ceiling on live SSE streams. At 256 the 257th user got a
+	// 429 and the app then retried forever, so the cap has to sit well above
+	// any plausible number of people working at once. A stream costs a
+	// goroutine, a 32-slot channel and the connection's buffers — tens of
+	// kilobytes — so this ceiling is tens of megabytes on a 2 GB host, and it
+	// is a limit rather than an allocation.
+	maxRealtimeConnections        = 1024
 	maxRealtimeConnectionsPerUser = 8
 )
 
@@ -49,7 +55,13 @@ func (h *realtimeHub) subscribe(userID, projectID string) (<-chan []byte, func()
 	h.mu.Lock()
 	if len(h.subscribers) >= maxRealtimeConnections {
 		h.mu.Unlock()
+		slog.Warn("realtime_connection_cap_reached", "cap", maxRealtimeConnections)
 		return nil, nil, false
+	}
+	if len(h.subscribers)*5 >= maxRealtimeConnections*4 {
+		// Nothing said how close the process was to the ceiling until it was
+		// hit, and being hit means live updates stop for whoever connects next.
+		slog.Warn("realtime_connections_mostly_used", "live", len(h.subscribers), "cap", maxRealtimeConnections)
 	}
 	userConnections := 0
 	for _, existing := range h.subscribers {

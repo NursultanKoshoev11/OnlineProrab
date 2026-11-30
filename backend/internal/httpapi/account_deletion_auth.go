@@ -94,17 +94,21 @@ func VerifyAccountDeletionSMSCode(w http.ResponseWriter, r *http.Request) {
 		Error(w, http.StatusServiceUnavailable, "login service is temporarily unavailable")
 		return
 	}
-	accountNotFound := errors.Is(err, pgx.ErrNoRows)
+	if errors.Is(err, pgx.ErrNoRows) {
+		// Leave the code usable. There is no account to protect here, and the
+		// usual reason to land on this branch is a typo in one's own number:
+		// spending the code on it cost the user a 45-second wait and one of
+		// the six codes they get in an hour. The code was sent to that phone,
+		// so keeping it valid gives nobody access they did not already have.
+		Error(w, http.StatusNotFound, "account not found")
+		return
+	}
 	if _, err := tx.Exec(ctx, `UPDATE sms_login_codes SET consumed_at = now() WHERE id = $1`, codeID); err != nil {
 		Error(w, http.StatusServiceUnavailable, "login service is temporarily unavailable")
 		return
 	}
 	if err := tx.Commit(ctx); err != nil {
 		Error(w, http.StatusServiceUnavailable, "login service is temporarily unavailable")
-		return
-	}
-	if accountNotFound {
-		Error(w, http.StatusNotFound, "account not found")
 		return
 	}
 

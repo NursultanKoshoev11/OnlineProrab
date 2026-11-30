@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 const (
@@ -143,7 +145,15 @@ func CreateSession(w http.ResponseWriter, r *http.Request) {
 
 // refreshReuseGrace lets a client retry a refresh whose response was lost
 // (timeout, dropped connection) without being treated as token theft.
-var refreshReuseGrace = 2 * time.Minute
+//
+// Two minutes was too tight for a phone: the app retries at once, but a device
+// that loses the response and is then locked or backgrounded comes back minutes
+// later, and the price of being late is the whole session revoked and a new
+// login by SMS. Fifteen minutes covers that without widening the window for a
+// replayed token much: an attacker holding a rotated-out token is in a race
+// with the legitimate client either way, and the session is still revoked when
+// they lose it.
+var refreshReuseGrace = 15 * time.Minute
 
 func RefreshSession(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -214,6 +224,8 @@ func RefreshSession(w http.ResponseWriter, r *http.Request) {
 		}
 		// The client retried a refresh whose response it never received.
 		// Rotate again; the token issued by the lost response stops working.
+		// It cannot strand the client: a client that had received that token
+		// would be presenting it rather than this one.
 	}
 
 	newToken, err := newRefreshToken()
@@ -272,24 +284,35 @@ func LogoutSession(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
+	var tag pgconn.CommandTag
 	var err error
 	identity, tokenErr := parseAuthenticatedToken(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
 	if strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") && tokenErr == nil && identity.SessionID != "" {
-		_, err = appState.DB.Pool.Exec(ctx, `
+		tag, err = appState.DB.Pool.Exec(ctx, `
 			UPDATE refresh_sessions
 			SET revoked_at = COALESCE(revoked_at, now())
 			WHERE id = $1 AND user_id = $2
 		`, identity.SessionID, identity.UserID)
 	} else {
-		_, err = appState.DB.Pool.Exec(ctx, `
+		// Also match the rotated-out token. A client whose access token has
+		// expired reaches this branch, and it may well hold the token from
+		// before the last rotation: matching only the current hash revoked
+		// nothing while still answering "logged_out", so the app cleared
+		// itself and the session stayed alive on the server for up to 60 days.
+		tag, err = appState.DB.Pool.Exec(ctx, `
 			UPDATE refresh_sessions
 			SET revoked_at = COALESCE(revoked_at, now())
-			WHERE token_hash = $1
+			WHERE token_hash = $1 OR previous_token_hash = $1
 		`, hashRefreshToken(req.RefreshToken))
 	}
 	if err != nil {
 		Error(w, http.StatusServiceUnavailable, "session service is temporarily unavailable")
 		return
+	}
+	if tag.RowsAffected() == 0 {
+		// Nothing to revoke: an already-revoked or expired session, or a token
+		// this server never issued. The client still gets to clear itself.
+		slog.Info("logout_matched_no_session")
 	}
 	JSON(w, http.StatusOK, map[string]string{"status": "logged_out"})
 }
