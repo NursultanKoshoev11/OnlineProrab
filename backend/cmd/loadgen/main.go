@@ -322,6 +322,8 @@ func loadState(path string) *state {
 	if len(loaded.Users) == 0 {
 		fatal(fmt.Errorf("state holds no accounts"))
 	}
+	statePathForSaving = path
+	allUsers = loaded.Users
 	return loaded
 }
 
@@ -370,6 +372,21 @@ func signIn(ctx context.Context, client *http.Client, baseURL string, user *virt
 	return nil
 }
 
+// saveState writes the accounts back, because every sign-in rotates the refresh
+// token: without this a second run presents a token the server has already
+// replaced, which it accepts only inside its reuse grace and otherwise treats
+// as theft, revoking the session.
+func saveState(path string, users []*virtualUser) {
+	payload, err := json.MarshalIndent(&state{Users: users}, "", "  ")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "could not serialize state:", err)
+		return
+	}
+	if err := os.WriteFile(path, payload, 0o600); err != nil {
+		fmt.Fprintln(os.Stderr, "could not save state:", err)
+	}
+}
+
 func signInAll(ctx context.Context, client *http.Client, baseURL string, users []*virtualUser) {
 	var group sync.WaitGroup
 	var failures atomic.Int64
@@ -387,7 +404,17 @@ func signInAll(ctx context.Context, client *http.Client, baseURL string, users [
 	if failures.Load() > 0 {
 		fatal(fmt.Errorf("%d of %d accounts could not sign in", failures.Load(), len(users)))
 	}
+	if statePathForSaving != "" {
+		saveState(statePathForSaving, allUsers)
+	}
 }
+
+// statePathForSaving and allUsers let signInAll persist the rotated tokens
+// without every phase threading them through.
+var (
+	statePathForSaving string
+	allUsers           []*virtualUser
+)
 
 type call struct {
 	op     string
@@ -745,7 +772,7 @@ func (t *throttledReader) Read(p []byte) (int, error) {
 		chunk = len(t.data) - t.offset
 	}
 	// Sleep until this many bytes are "due" at the chosen rate.
-	due := time.Duration(float64(t.offset+chunk)/float64(t.bytesPerS)*float64(time.Second))
+	due := time.Duration(float64(t.offset+chunk) / float64(t.bytesPerS) * float64(time.Second))
 	if wait := due - time.Since(t.started); wait > 0 {
 		time.Sleep(wait)
 	}
@@ -768,7 +795,7 @@ func slowUploadPhase(ctx context.Context, statePath, baseURL string, concurrency
 	signInAll(ctx, client, baseURL, pool)
 
 	picture := generateJPEG(sizeKB)
-	expected := time.Duration(float64(len(picture))/float64(rateKBs*1024)*float64(time.Second))
+	expected := time.Duration(float64(len(picture)) / float64(rateKBs*1024) * float64(time.Second))
 	fmt.Printf("sending %d KiB at %d KiB/s, which should take about %s\n",
 		len(picture)/1024, rateKBs, expected.Round(time.Second))
 
