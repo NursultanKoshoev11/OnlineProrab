@@ -122,28 +122,60 @@ uploads_format=tar.gz
 EOF
     ;;
   s3)
-    s3_stage="$tmp_dir/s3-uploads"
-    mkdir -m 700 "$s3_stage"
-    aws --region "$S3_REGION" s3 sync "s3://$S3_BUCKET" "$s3_stage" --only-show-errors
-    if find "$s3_stage" ! -type d ! -type f -print -quit | grep -q .; then
-      echo "S3 download may contain only regular files and directories" >&2
-      exit 2
+    # Uploads are never copied onto this host.
+    #
+    # They used to be: every run downloaded the whole bucket into BACKUP_DIR and
+    # built the archive there. BACKUP_DIR is a 512 MB tmpfs — RAM, so that the
+    # plaintext never touches a disk — and the archive is a second copy, so the
+    # real ceiling was about 250 MB of uploads. Past it the backup failed, and a
+    # failed backup stops deployments, because the deploy refuses to ship a
+    # release that may migrate the database without a fresh snapshot. One
+    # project's 5 GB quota was enough to reach it.
+    #
+    # Instead the objects are mirrored inside S3, which the server does without
+    # sending anything here, and the snapshot records which keys existed at this
+    # moment. Only the database dump is staged, and that is a few megabytes.
+    # The mirror deliberately never deletes: a restore takes exactly the keys
+    # its own manifest lists, so an older snapshot stays restorable even after
+    # the files it names are gone from the live bucket.
+    aws --region "$S3_REGION" s3 sync "s3://$S3_BUCKET" \
+      "s3://$S3_BACKUP_BUCKET/uploads/" --only-show-errors
+    # `s3api list-objects-v2` is unusable on the production host: that build of
+    # the AWS CLI fails with "badly formed help string" for both list-objects
+    # commands while the rest of it works. `s3 ls --recursive` paginates the
+    # same way and prints "date time size key"; the pattern below is anchored
+    # on the date, time and size, so everything after them stays the key.
+    #
+    # One line per object, "<size> <key>", sorted. This is what makes a
+    # snapshot a point in time: the objects live in a mirror that never
+    # deletes, and the manifest says which of them this snapshot covers.
+    aws --region "$S3_REGION" s3 ls --recursive "s3://$S3_BUCKET" > "$tmp_dir/uploads-listing.txt"
+    sed -nE 's#^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2} +([0-9]+) (.+)$#\1 \2#p' \
+      "$tmp_dir/uploads-listing.txt" | grep -v '/$' | LC_ALL=C sort > "$tmp_dir/uploads.manifest"
+    # A manifest that came out short would restore some of the uploads and
+    # delete the rest, and a pipeline's exit status would not show it, so the
+    # count is compared with the listing it was built from.
+    listed_objects="$(grep -c -v '/$' "$tmp_dir/uploads-listing.txt" || true)"
+    recorded_objects="$(wc -l < "$tmp_dir/uploads.manifest")"
+    if [ "${listed_objects:-0}" -ne "${recorded_objects:-0}" ]; then
+      echo "uploads manifest covers $recorded_objects of $listed_objects objects; refusing to write a partial snapshot" >&2
+      exit 1
     fi
-    tar -C "$s3_stage" -czf "$tmp_dir/uploads.tar.gz" .
-    rm -rf "$s3_stage"
+    rm -f "$tmp_dir/uploads-listing.txt"
     (
       cd "$tmp_dir"
-      sha256sum database.dump uploads.tar.gz > SHA256SUMS
-      tar -cf snapshot.tar database.dump uploads.tar.gz SHA256SUMS
+      sha256sum database.dump uploads.manifest > SHA256SUMS
+      tar -cf snapshot.tar database.dump uploads.manifest SHA256SUMS
     )
     age --encrypt --recipients-file "$BACKUP_AGE_RECIPIENTS_FILE" \
       --output "$tmp_dir/snapshot.tar.age" "$tmp_dir/snapshot.tar"
-    rm -f "$tmp_dir/database.dump" "$tmp_dir/uploads.tar.gz" "$tmp_dir/SHA256SUMS" "$tmp_dir/snapshot.tar"
+    rm -f "$tmp_dir/database.dump" "$tmp_dir/uploads.manifest" "$tmp_dir/SHA256SUMS" "$tmp_dir/snapshot.tar"
     cat > "$tmp_dir/MANIFEST" <<EOF
 created_at_utc=$timestamp
-format_version=2
+format_version=3
 snapshot_format=tar
 encryption=age
+uploads_mirror=s3://$S3_BACKUP_BUCKET/uploads/
 EOF
     ;;
 esac

@@ -157,6 +157,10 @@ if [ ! -f "$backup_dir/MANIFEST" ] || [ -L "$backup_dir/MANIFEST" ]; then
 fi
 
 manifest_format="$(awk -F= '$1 == "format_version" { print $2 }' "$backup_dir/MANIFEST")"
+# Version 3 keeps the uploads in an S3-side mirror and records which keys the
+# snapshot covers, instead of carrying a copy of every file. Older snapshots
+# carry the archive, and both stay restorable.
+restore_uploads_mode=archive
 case "$manifest_format" in
   1)
     if [ "$STORAGE_DRIVER" = "s3" ] && [ "${ALLOW_UNENCRYPTED_RESTORE:-NO}" != "YES" ]; then
@@ -219,12 +223,67 @@ case "$manifest_format" in
     restore_database_dump="$restore_data_dir/database.dump"
     restore_uploads_archive="$restore_data_dir/uploads.tar.gz"
     ;;
+  3)
+    if [ "$STORAGE_DRIVER" != "s3" ]; then
+      echo "format 3 snapshots keep their uploads in S3; STORAGE_DRIVER=s3 is required" >&2
+      exit 3
+    fi
+    if ! grep -qx 'encryption=age' "$backup_dir/MANIFEST"; then
+      echo "unsupported encrypted backup format" >&2
+      exit 3
+    fi
+    : "${S3_BACKUP_BUCKET:?S3_BACKUP_BUCKET is required to restore the uploads mirror}"
+    uploads_mirror="$(awk -F= '$1 == "uploads_mirror" { print $2 }' "$backup_dir/MANIFEST")"
+    if [ "$uploads_mirror" != "s3://$S3_BACKUP_BUCKET/uploads/" ]; then
+      echo "snapshot names a different uploads mirror than S3_BACKUP_BUCKET: $uploads_mirror" >&2
+      exit 3
+    fi
+    if [ ! -f "$backup_dir/snapshot.tar.age" ] || [ -L "$backup_dir/snapshot.tar.age" ]; then
+      echo "backup is incomplete or unsafe: snapshot.tar.age is missing" >&2
+      exit 3
+    fi
+    : "${BACKUP_AGE_IDENTITY_FILE:?BACKUP_AGE_IDENTITY_FILE is required for encrypted backups}"
+    if [ ! -f "$BACKUP_AGE_IDENTITY_FILE" ] || [ -L "$BACKUP_AGE_IDENTITY_FILE" ]; then
+      echo "BACKUP_AGE_IDENTITY_FILE must be a regular, non-symlink file" >&2
+      exit 2
+    fi
+    command -v age >/dev/null 2>&1 || { echo "age is required to restore encrypted backups" >&2; exit 127; }
+    mkdir -m 700 "$restore_data_dir"
+    restore_data_created=1
+    age --decrypt --identity "$BACKUP_AGE_IDENTITY_FILE" \
+      --output "$restore_data_dir/snapshot.tar" "$backup_dir/snapshot.tar.age"
+    payload_files="$(tar -tf "$restore_data_dir/snapshot.tar" | LC_ALL=C sort)"
+    expected_payload_files="$(printf 'SHA256SUMS\ndatabase.dump\nuploads.manifest')"
+    if [ "$payload_files" != "$expected_payload_files" ]; then
+      echo "encrypted backup payload has an unexpected file list" >&2
+      exit 4
+    fi
+    if tar -tvf "$restore_data_dir/snapshot.tar" | awk 'substr($0, 1, 1) != "-" { found = 1 } END { exit !found }'; then
+      echo "encrypted backup payload may contain only regular files" >&2
+      exit 4
+    fi
+    tar -C "$restore_data_dir" --no-same-owner --no-same-permissions -xf "$restore_data_dir/snapshot.tar"
+    for file in database.dump uploads.manifest SHA256SUMS; do
+      if [ ! -f "$restore_data_dir/$file" ] || [ -L "$restore_data_dir/$file" ]; then
+        echo "encrypted backup payload is incomplete or unsafe: $file" >&2
+        exit 4
+      fi
+    done
+    (
+      cd "$restore_data_dir"
+      sha256sum -c SHA256SUMS
+    )
+    restore_database_dump="$restore_data_dir/database.dump"
+    restore_uploads_manifest="$restore_data_dir/uploads.manifest"
+    restore_uploads_mode=mirror
+    ;;
   *)
     echo "unsupported backup format version" >&2
     exit 3
     ;;
 esac
 
+if [ "$restore_uploads_mode" = archive ]; then
 if tar -tzf "$restore_uploads_archive" | grep -E '(^/|(^|/)\.\.(/|$))' >/dev/null 2>&1; then
   echo "uploads archive contains unsafe paths" >&2
   exit 4
@@ -237,6 +296,7 @@ fi
 mkdir -m 700 "$staging_dir"
 staging_created=1
 tar -C "$staging_dir" --no-same-owner --no-same-permissions -xzf "$restore_uploads_archive"
+fi
 
 if [ "$STORAGE_DRIVER" = "s3" ]; then
   mkdir -m 700 "$tombstone_stage"
@@ -311,7 +371,39 @@ case "$STORAGE_DRIVER" in
     fi
     ;;
   s3)
-    aws --region "$S3_REGION" s3 sync "$staging_dir" "s3://$S3_BUCKET" --delete --only-show-errors
+    if [ "$restore_uploads_mode" = mirror ]; then
+      # Bring the bucket to the mirror's contents, then remove whatever this
+      # snapshot does not list. The mirror never deletes, so it holds a superset
+      # of every snapshot; the manifest is what makes this a point in time.
+      aws --region "$S3_REGION" s3 sync "s3://$S3_BACKUP_BUCKET/uploads/" \
+        "s3://$S3_BUCKET" --delete --only-show-errors
+      # `s3api list-objects-v2` is unusable on the production host (that AWS
+      # CLI build fails with "badly formed help string" for both list-objects
+      # commands), so the text listing is the source here too.
+      aws --region "$S3_REGION" s3 ls --recursive "s3://$S3_BUCKET" > "$tombstone_stage/restored-listing.txt"
+      mkdir -m 700 "$tombstone_stage/prune-objects"
+      python3 "$script_dir/s3-prune-plan.py" "$restore_uploads_manifest" "$tombstone_stage/restored-listing.txt" "$tombstone_stage/prune-objects"
+      for prune_batch in "$tombstone_stage"/prune-objects/*.json; do
+        case "$prune_batch" in *.response.json) continue ;; esac
+        [ -f "$prune_batch" ] || continue
+        prune_response="${prune_batch%.json}.response.json"
+        aws --region "$S3_REGION" s3api delete-objects \
+          --bucket "$S3_BUCKET" \
+          --delete "file://$prune_batch" \
+          --output json > "$prune_response"
+        python3 - "$prune_response" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as response_file:
+    response = json.load(response_file)
+if response.get("Errors"):
+    raise SystemExit(f"S3 refused to remove objects outside the snapshot: {response['Errors']}")
+PY
+      done
+    else
+      aws --region "$S3_REGION" s3 sync "$staging_dir" "s3://$S3_BUCKET" --delete --only-show-errors
+    fi
     psql --no-psqlrc --set=ON_ERROR_STOP=1 --dbname="$DATABASE_URL" --file="$tombstone_stage/apply.sql"
     psql --no-psqlrc --set=ON_ERROR_STOP=1 --tuples-only --no-align --dbname="$DATABASE_URL" \
       --command="SELECT encode(convert_to(storage_path, 'UTF8'), 'hex') FROM file_storage_deletions ORDER BY storage_path" \
