@@ -22,6 +22,57 @@ import (
 
 const uploadMultipartOverhead int64 = 1 * 1024 * 1024
 
+const (
+	// uploadBodyTimeout is how long a client may take to send an upload.
+	//
+	// The server-wide ReadTimeout is 15 seconds and covers reading the whole
+	// request, which is fine for JSON and wrong for a photo: 3 MB at 150 KiB/s
+	// — an ordinary weak mobile signal — needs 21 seconds, so the upload was
+	// cut off mid-body and the user was told the file was too large. Uploads
+	// get their own deadline instead; a client that actually stalls is still
+	// disconnected, and the per-user hourly upload limit bounds how many of
+	// these an account can hold open.
+	uploadBodyTimeout = 3 * time.Minute
+
+	// uploadMemoryBudget is how much of a multipart body stays in memory; the
+	// rest spills to a temporary file. Parsing with the full size as the
+	// budget kept every concurrent upload in RAM — 40 people sending photos at
+	// once took the API from 27 MB to 673 MB on a 2 GB host.
+	uploadMemoryBudget int64 = 1 * 1024 * 1024
+
+	// uploadWorkTimeout covers writing to object storage and recording the
+	// row. Ten seconds was not enough for a 10 MB file while the pool was
+	// busy, and the upload failed after the client had already sent it all.
+	uploadWorkTimeout = 60 * time.Second
+)
+
+// readUploadBody parses a multipart upload under limits that fit a phone on a
+// building site, and tells the three failure cases apart: too large, too slow,
+// and malformed. Returns false when it has already answered the request.
+func readUploadBody(w http.ResponseWriter, r *http.Request, maxBytes int64) bool {
+	// Reading the body may legitimately take minutes, so lift the server-wide
+	// read deadline for this request only.
+	controller := http.NewResponseController(w)
+	if err := controller.SetReadDeadline(time.Now().Add(uploadBodyTimeout)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		slog.Warn("upload_read_deadline_not_set", "request_id", requestIDFromContext(r.Context()), "error", err)
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxBytes+uploadMultipartOverhead)
+	err := r.ParseMultipartForm(uploadMemoryBudget)
+	if err == nil {
+		return true
+	}
+	var tooLarge *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooLarge):
+		Error(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("Файл больше %d МБ. Выберите файл меньшего размера.", maxBytes/(1024*1024)))
+	case os.IsTimeout(err):
+		Error(w, http.StatusRequestTimeout, "Не удалось загрузить файл: связь прервалась. Попробуйте снова, когда сигнал будет лучше.")
+	default:
+		Error(w, http.StatusBadRequest, "Файл не удалось прочитать. Попробуйте выбрать его снова.")
+	}
+	return false
+}
+
 // projectStorageQuotaBytes caps the files one project may keep, so a single
 // account cannot run up unbounded object-storage cost.
 const projectStorageQuotaBytes int64 = 5 * 1024 * 1024 * 1024
@@ -81,11 +132,14 @@ func UploadFile(w http.ResponseWriter, r *http.Request) {
 	if maxBytes <= 0 {
 		maxBytes = 10 * 1024 * 1024
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxBytes+uploadMultipartOverhead)
-	if err := r.ParseMultipartForm(maxBytes + uploadMultipartOverhead); err != nil {
-		Error(w, http.StatusBadRequest, "invalid multipart upload or file too large")
+	if !readUploadBody(w, r, maxBytes) {
 		return
 	}
+	defer func() {
+		if r.MultipartForm != nil {
+			_ = r.MultipartForm.RemoveAll()
+		}
+	}()
 
 	projectID := strings.TrimSpace(r.FormValue("project_id"))
 	kind := strings.ToLower(strings.TrimSpace(r.FormValue("kind")))
@@ -98,7 +152,7 @@ func UploadFile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	userID := userIDFromContext(r.Context())
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), uploadWorkTimeout)
 	defer cancel()
 	if kind == "project_cover" && !canManageProject(ctx, userID, projectID) {
 		Error(w, http.StatusForbidden, "project management permission required")
