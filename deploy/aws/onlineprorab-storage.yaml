@@ -159,6 +159,19 @@ Resources:
               NoncurrentDays: 30
             AbortIncompleteMultipartUpload:
               DaysAfterInitiation: 7
+          # The uploads mirror holds the objects themselves, which snapshots
+          # reference by key instead of carrying a copy. Current versions are
+          # deliberately kept: an object deleted from the live bucket today is
+          # still named by every snapshot taken before that, and expiring it
+          # would quietly make those snapshots unrestorable. Superseded
+          # versions are not referenced by anything and do expire.
+          - Id: TidyUploadsMirror
+            Status: Enabled
+            Prefix: uploads/
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 30
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 7
       Tags:
         - Key: Application
           Value: OnlineProrab
@@ -301,6 +314,22 @@ Resources:
             Effect: Allow
             Action: s3:PutObject
             Resource: !Sub "${BackupArchiveBucket.Arn}/snapshots/*"
+          # The uploaded objects are mirrored inside S3 rather than pulled onto
+          # the backup host and archived there, so the backup identity writes
+          # the mirror and lists it to know which objects it can skip.
+          - Sid: MirrorUploadedObjects
+            Effect: Allow
+            Action: s3:PutObject
+            Resource: !Sub "${BackupArchiveBucket.Arn}/uploads/*"
+          - Sid: ListUploadsMirror
+            Effect: Allow
+            Action: s3:ListBucket
+            Resource: !GetAtt BackupArchiveBucket.Arn
+            Condition:
+              StringLike:
+                s3:prefix:
+                  - "uploads/*"
+                  - "uploads"
           - Sid: PublishBackupHeartbeat
             Effect: Allow
             Action: cloudwatch:PutMetricData
@@ -573,6 +602,21 @@ Resources:
             Effect: Allow
             Action: s3:GetObject
             Resource: !Sub "${BackupArchiveBucket.Arn}/snapshots/*"
+          # A restore copies the objects back out of the mirror, which means
+          # reading them and listing what is there.
+          - Sid: ReadUploadsMirror
+            Effect: Allow
+            Action: s3:GetObject
+            Resource: !Sub "${BackupArchiveBucket.Arn}/uploads/*"
+          - Sid: ListUploadsMirrorForRecovery
+            Effect: Allow
+            Action: s3:ListBucket
+            Resource: !GetAtt BackupArchiveBucket.Arn
+            Condition:
+              StringLike:
+                s3:prefix:
+                  - "uploads/*"
+                  - "uploads"
 
   StorageRecoveryPolicy:
     Type: AWS::IAM::ManagedPolicy
