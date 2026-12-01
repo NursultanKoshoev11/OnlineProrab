@@ -349,7 +349,7 @@ jobs:
             --dump-header "$homepage_headers_file" \
             --output "$homepage_file" \
             "http://127.0.0.1:${host_port}/"
-          grep -Fq '<title>STROY — стройте больше. Управляйте проще.</title>' "$homepage_file"
+          grep -Fq '<title>STROY — объекты и расходы для стройки в Кыргызстане</title>' "$homepage_file"
 
           for path in /api /api/health; do
             api_status="$(curl --silent --show-error --output /dev/null \
