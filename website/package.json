@@ -3,9 +3,9 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "build": "tailwindcss -i ./src/styles.css -o ./styles.css --minify",
+    "build": "tailwindcss -i ./src/styles.css -o ./styles.css --minify && node scripts/stamp-styles.mjs",
     "dev": "tailwindcss -i ./src/styles.css -o ./styles.css --watch",
-    "check": "node --check script.js && node --check account-deletion.js && node --check billing/billing.js && node --check test/account-deletion.test.js && prettier --check account-deletion/index.html account-deletion.js account-deletion.css test/account-deletion.test.js package.json",
+    "check": "node --check script.js && node --check account-deletion.js && node --check billing/billing.js && node --check test/account-deletion.test.js && prettier --check account-deletion/index.html account-deletion.js account-deletion.css test/account-deletion.test.js package.json && node scripts/stamp-styles.mjs --check",
     "test": "node --test"
   },
   "engines": {

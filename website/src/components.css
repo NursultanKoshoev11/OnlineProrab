@@ -1108,6 +1108,9 @@ dialog form > .form-note {
 .download-pending strong {
   @apply text-ink font-semibold;
 }
+.download-pending .text-link {
+  @apply text-[15px] gap-2;
+}
 .download-art {
   @apply h-[400px] bg-[#e9edde] rounded-card relative grid place-items-center overflow-hidden;
   background-image:
