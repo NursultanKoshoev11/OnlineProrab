@@ -21,7 +21,7 @@ services:
         - CMD-SHELL
         - >-
           wget -qO- http://127.0.0.1:80/ |
-          grep -Fq '<title>STROY — стройте больше. Управляйте проще.</title>'
+          grep -Fq '<title>STROY — объекты и расходы для стройки в Кыргызстане</title>'
           && wget -qO- http://127.0.0.1:80/account-deletion/ |
           grep -Fq '<title>Удаление аккаунта — STROY</title>'
       interval: 30s
