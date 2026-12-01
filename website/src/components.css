@@ -1085,6 +1085,58 @@ dialog form > .form-note {
   stroke-linejoin: round;
 }
 /* Responsive layouts */
+.download-section {
+  @apply grid;
+  grid-template-columns: 1fr 1fr;
+  @apply gap-12 items-center;
+  padding-block: 22px 85px;
+}
+.download-copy h2 {
+  @apply mt-5;
+}
+.download-stores {
+  @apply flex flex-col gap-4 mt-8;
+}
+.download-card {
+  @apply flex items-center gap-6 bg-white rounded-[18px];
+  border: 1px solid var(--color-line);
+  padding: 22px 26px;
+}
+.download-card img {
+  @apply w-[124px] h-[124px] shrink-0 rounded-lg;
+  background: #fff;
+}
+.download-card h3 {
+  @apply text-[21px] tracking-[-0.6px];
+}
+.download-card p {
+  @apply text-[15px] text-muted leading-[1.7] mt-2;
+}
+.download-card .button {
+  @apply mt-4;
+}
+.download-pending {
+  @apply flex items-start gap-4 bg-soft rounded-[18px];
+  border: 1px dashed var(--color-line);
+  padding: 20px 24px;
+}
+.download-pending strong {
+  @apply block text-[17px] text-ink;
+}
+.download-pending p {
+  @apply text-[15px] text-muted leading-[1.7] mt-1;
+}
+.download-art {
+  @apply h-[400px] bg-[#e9edde] rounded-[18px] relative grid place-items-center overflow-hidden;
+  background-image:
+    linear-gradient(#819a6710 1px, transparent 1px),
+    linear-gradient(90deg, #819a6710 1px, transparent 1px);
+  background-size: 35px 35px;
+}
+.download-art img {
+  @apply w-[232px] h-[232px] rounded-[18px];
+  box-shadow: 0 18px 44px #203c3226;
+}
 @media (min-width: 1500px) {
   .hero {
     @apply gap-[65px];
@@ -1194,6 +1246,13 @@ dialog form > .form-note {
   }
 }
 @media (max-width: 900px) {
+  .download-section {
+    grid-template-columns: 1fr;
+    @apply gap-9;
+  }
+  .download-art {
+    @apply h-[300px];
+  }
   .desktop-nav {
     @apply gap-4;
   }
@@ -1434,6 +1493,13 @@ dialog form > .form-note {
   }
 }
 @media (max-width: 700px) {
+  .download-card {
+    @apply flex-col items-start gap-4;
+    padding: 20px;
+  }
+  .download-card img {
+    @apply w-[104px] h-[104px];
+  }
   .visual-caption span:last-child {
     @apply hidden;
   }
