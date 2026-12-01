@@ -313,9 +313,11 @@ jobs:
           headers_file="$(mktemp)"
           homepage_file="$(mktemp)"
           homepage_headers_file="$(mktemp)"
+          robots_file="$(mktemp)"
+          sitemap_file="$(mktemp)"
           cleanup() {
             docker stop "$container_name" >/dev/null 2>&1 || true
-            rm -f "$page_file" "$headers_file" "$homepage_file" "$homepage_headers_file"
+            rm -f "$page_file" "$headers_file" "$homepage_file" "$homepage_headers_file" "$robots_file" "$sitemap_file"
           }
           trap cleanup EXIT
 
@@ -349,7 +351,17 @@ jobs:
             --dump-header "$homepage_headers_file" \
             --output "$homepage_file" \
             "http://127.0.0.1:${host_port}/"
-          grep -Fq '<title>STROY — стройте больше. Управляйте проще.</title>' "$homepage_file"
+          grep -Fq '<title>STROY — объекты и расходы для стройки в Кыргызстане</title>' "$homepage_file"
+
+          curl --fail --silent --show-error --output "$robots_file" "http://127.0.0.1:${host_port}/robots.txt"
+          grep -Fq 'Sitemap: https://stroy.com.kg/sitemap.xml' "$robots_file"
+          curl --fail --silent --show-error --output "$sitemap_file" "http://127.0.0.1:${host_port}/sitemap.xml"
+          grep -Fq '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' "$sitemap_file"
+          grep -Fq '<loc>https://stroy.com.kg/</loc>' "$sitemap_file"
+          if grep -Fq '/billing/' "$sitemap_file"; then
+            echo 'The non-indexable billing page must not be listed in the sitemap.' >&2
+            exit 1
+          fi
 
           for path in /api /api/health; do
             api_status="$(curl --silent --show-error --output /dev/null \
