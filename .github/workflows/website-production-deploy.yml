@@ -169,7 +169,7 @@ jobs:
 
           curl --fail --silent --show-error --location --retry 3 --retry-delay 2 --retry-connrefused --max-time 30 \
             --output "$homepage" https://stroy.com.kg/
-          grep -Fq '<title>STROY — стройте больше. Управляйте проще.</title>' "$homepage"
+          grep -Fq '<title>STROY — объекты и расходы для стройки в Кыргызстане</title>' "$homepage"
 
           curl --fail --silent --show-error --location --retry 3 --retry-delay 2 --retry-connrefused --max-time 30 \
             --output "$deletion_page" https://stroy.com.kg/account-deletion/
