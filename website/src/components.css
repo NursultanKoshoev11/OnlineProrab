@@ -334,6 +334,7 @@ h2 {
 }
 .section-heading h2,
 .security-copy h2,
+.download-copy h2,
 .faq-section h2 {
   @apply mt-5;
 }
@@ -1088,54 +1089,57 @@ dialog form > .form-note {
 .download-section {
   @apply grid;
   grid-template-columns: 1fr 1fr;
-  @apply gap-12 items-center;
+  @apply gap-22.5 items-center;
   padding-block: 22px 85px;
 }
-.download-copy h2 {
-  @apply mt-5;
+.download-copy > p:not(.eyebrow) {
+  @apply text-[17px] text-muted leading-[1.9] mt-6 max-w-[430px];
 }
-.download-stores {
-  @apply flex flex-col gap-4 mt-8;
+.download-actions {
+  @apply flex items-center gap-7 flex-wrap mt-9;
 }
-.download-card {
-  @apply flex items-center gap-6 bg-white rounded-[18px];
-  border: 1px solid var(--color-line);
-  padding: 22px 26px;
-}
-.download-card img {
-  @apply w-[124px] h-[124px] shrink-0 rounded-lg;
-  background: #fff;
-}
-.download-card h3 {
-  @apply text-[21px] tracking-[-0.6px];
-}
-.download-card p {
-  @apply text-[15px] text-muted leading-[1.7] mt-2;
-}
-.download-card .button {
-  @apply mt-4;
+.download-note {
+  @apply text-[15px] text-muted leading-[1.7] max-w-[235px];
 }
 .download-pending {
-  @apply flex items-start gap-4 bg-soft rounded-[18px];
-  border: 1px dashed var(--color-line);
-  padding: 20px 24px;
+  @apply text-[15px] text-muted leading-[1.8] mt-9 pt-7;
+  border-top: 1px solid var(--color-line);
 }
 .download-pending strong {
-  @apply block text-[17px] text-ink;
-}
-.download-pending p {
-  @apply text-[15px] text-muted leading-[1.7] mt-1;
+  @apply text-ink font-semibold;
 }
 .download-art {
-  @apply h-[400px] bg-[#e9edde] rounded-[18px] relative grid place-items-center overflow-hidden;
+  @apply h-[400px] bg-[#e9edde] rounded-card relative grid place-items-center overflow-hidden;
   background-image:
     linear-gradient(#819a6710 1px, transparent 1px),
     linear-gradient(90deg, #819a6710 1px, transparent 1px);
   background-size: 35px 35px;
 }
-.download-art img {
-  @apply w-[232px] h-[232px] rounded-[18px];
-  box-shadow: 0 18px 44px #203c3226;
+.qr-tile {
+  @apply grid place-items-center bg-white rounded-3xl;
+  padding: 18px;
+  box-shadow:
+    9px 10px 0 #bec8ad,
+    0 30px 45px #4c67352a;
+  transform: rotate(-4deg);
+}
+.qr-tile img {
+  @apply w-[186px] h-[186px];
+}
+.download-chip {
+  @apply absolute bottom-15.5 bg-[#f9faf3];
+  border: 1px solid #e0e5d6;
+  box-shadow: 0 7px 20px #50633510;
+  @apply rounded-md;
+  padding: 11px 18px;
+  @apply flex items-center gap-[9px] text-[14px];
+  transform: rotate(3deg);
+}
+.download-chip i {
+  @apply w-1.5 h-1.5 rounded-full bg-[#83a35d];
+}
+.download-coordinate {
+  @apply absolute bottom-4.5 text-[12px] tracking-[1.3px] text-[#68755f];
 }
 @media (min-width: 1500px) {
   .hero {
@@ -1248,10 +1252,10 @@ dialog form > .form-note {
 @media (max-width: 900px) {
   .download-section {
     grid-template-columns: 1fr;
-    @apply gap-9;
+    @apply gap-12;
   }
   .download-art {
-    @apply h-[300px];
+    @apply h-[330px];
   }
   .desktop-nav {
     @apply gap-4;
@@ -1493,12 +1497,14 @@ dialog form > .form-note {
   }
 }
 @media (max-width: 700px) {
-  .download-card {
-    @apply flex-col items-start gap-4;
-    padding: 20px;
+  .download-art {
+    @apply h-[295px];
   }
-  .download-card img {
-    @apply w-[104px] h-[104px];
+  .qr-tile img {
+    @apply w-[150px] h-[150px];
+  }
+  .download-actions {
+    @apply gap-5;
   }
   .visual-caption span:last-child {
     @apply hidden;
