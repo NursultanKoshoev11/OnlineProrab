@@ -7,6 +7,7 @@ RUN npm run build
 
 FROM nginx:1.30-alpine3.24
 COPY index.html script.js /usr/share/nginx/html/
+COPY robots.txt sitemap.xml /usr/share/nginx/html/
 COPY assets /usr/share/nginx/html/assets
 COPY privacy /usr/share/nginx/html/privacy
 COPY terms /usr/share/nginx/html/terms

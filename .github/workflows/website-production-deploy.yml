@@ -164,12 +164,26 @@ jobs:
           deletion_page="$(mktemp)"
           billing_page="$(mktemp)"
           billing_script="$(mktemp)"
+          robots_file="$(mktemp)"
+          sitemap_file="$(mktemp)"
           headers="$(mktemp)"
-          trap 'rm -f "$homepage" "$deletion_page" "$billing_page" "$billing_script" "$headers"' EXIT
+          trap 'rm -f "$homepage" "$deletion_page" "$billing_page" "$billing_script" "$robots_file" "$sitemap_file" "$headers"' EXIT
 
           curl --fail --silent --show-error --location --retry 3 --retry-delay 2 --retry-connrefused --max-time 30 \
             --output "$homepage" https://stroy.com.kg/
-          grep -Fq '<title>STROY — стройте больше. Управляйте проще.</title>' "$homepage"
+          grep -Fq '<title>STROY — объекты и расходы для стройки в Кыргызстане</title>' "$homepage"
+
+          curl --fail --silent --show-error --location --retry 3 --retry-delay 2 --retry-connrefused --max-time 30 \
+            --output "$robots_file" https://stroy.com.kg/robots.txt
+          grep -Fq 'Sitemap: https://stroy.com.kg/sitemap.xml' "$robots_file"
+          curl --fail --silent --show-error --location --retry 3 --retry-delay 2 --retry-connrefused --max-time 30 \
+            --output "$sitemap_file" https://stroy.com.kg/sitemap.xml
+          grep -Fq '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' "$sitemap_file"
+          grep -Fq '<loc>https://stroy.com.kg/</loc>' "$sitemap_file"
+          if grep -Fq '/billing/' "$sitemap_file"; then
+            echo 'The non-indexable billing page must not be listed in the sitemap.' >&2
+            exit 1
+          fi
 
           curl --fail --silent --show-error --location --retry 3 --retry-delay 2 --retry-connrefused --max-time 30 \
             --output "$deletion_page" https://stroy.com.kg/account-deletion/
@@ -178,6 +192,7 @@ jobs:
           curl --fail --silent --show-error --location --retry 3 --retry-delay 2 --retry-connrefused --max-time 30 \
             --output "$billing_page" https://stroy.com.kg/billing/
           grep -Fq '<title>Вход и подписка — STROY</title>' "$billing_page"
+          grep -Fq '<meta name="robots" content="noindex, nofollow" />' "$billing_page"
           curl --fail --silent --show-error --location --retry 3 --retry-delay 2 --retry-connrefused --max-time 30 \
             --output "$billing_script" https://stroy.com.kg/billing/billing.js
           grep -Fq 'sandbox_test_mode' "$billing_script"
