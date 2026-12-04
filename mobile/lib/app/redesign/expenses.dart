@@ -375,45 +375,11 @@ class _ExpensesTabState extends State<_ExpensesTab> {
     _search.text = value.trim();
     _search.selection = TextSelection.collapsed(offset: _search.text.length);
     setState(() {});
-    await _runAiSearch(value.trim(), processingConfirmed: true);
+    await _runAiSearch(value.trim());
   }
 
-  Future<void> _runAiSearch(
-    String query, {
-    bool processingConfirmed = false,
-  }) async {
+  Future<void> _runAiSearch(String query) async {
     if (query.trim().isEmpty) return;
-    if (!processingConfirmed) {
-      final mayProcess = await showDialog<bool>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          actionsAlignment: MainAxisAlignment.end,
-          actionsOverflowButtonSpacing: 4,
-          actionsPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-          buttonPadding: const EdgeInsets.symmetric(horizontal: 4),
-          title: const Text('AI-поиск расходов'),
-          content: const Text(
-            'Сервер STROY передаст ваш запрос и сведения о расходах этого '
-            'объекта (названия, описания, суммы, валюты, поставщики и даты) '
-            'настроенному внешнему AI-провайдеру, если он включён '
-            '(например, DeepSeek, Google Gemini, Groq или OpenRouter). При ошибке '
-            'одного сервиса запрос может перейти к резервному провайдеру. '
-            'Не вводите пароли, коды и другие чувствительные данные.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('Отмена'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('Продолжить'),
-            ),
-          ],
-        ),
-      );
-      if (mayProcess != true || !mounted) return;
-    }
     setState(() {
       _aiLoading = true;
       _aiError = null;
