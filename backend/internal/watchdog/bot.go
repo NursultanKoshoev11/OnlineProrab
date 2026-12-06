@@ -22,6 +22,27 @@ type Bot struct {
 	// them to keep trying.
 	AllowedChatID string
 	Now           func() time.Time
+	// RetryAfter is how long to wait after a failed poll. Zero means ten
+	// seconds; tests set it small.
+	RetryAfter time.Duration
+}
+
+func (b *Bot) retryAfter() time.Duration {
+	if b.RetryAfter > 0 {
+		return b.RetryAfter
+	}
+	return 10 * time.Second
+}
+
+// conflictsBeforeGivingUp spans about half a minute of retries, longer than
+// two watchdog containers overlap during a deployment and short enough that a
+// token shared by mistake is not fought over.
+const conflictsBeforeGivingUp = 3
+
+// isConflict reports whether Telegram refused because somebody else holds the
+// long poll for this bot.
+func isConflict(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "409")
 }
 
 func (b *Bot) now() time.Time {
@@ -39,6 +60,7 @@ func (b *Bot) Run(ctx context.Context) {
 	}
 
 	var offset int64
+	conflicts := 0
 	for {
 		if ctx.Err() != nil {
 			return
@@ -48,14 +70,30 @@ func (b *Bot) Run(ctx context.Context) {
 			if ctx.Err() != nil {
 				return
 			}
+			// A 409 means another process is already long-polling this
+			// token. Two pollers steal each other's updates, so retrying
+			// does not just fail — it breaks the other bot. A few in a row
+			// are tolerated, because during a redeploy the previous
+			// container can still be winding down.
+			if isConflict(err) {
+				conflicts++
+				if conflicts >= conflictsBeforeGivingUp {
+					slog.Error("watchdog stops reading commands: another bot is already polling this token; give the watchdog its own bot via ALERT_TELEGRAM_BOT_TOKEN",
+						slog.String("error", err.Error()))
+					return
+				}
+			} else {
+				conflicts = 0
+			}
 			slog.Warn("watchdog could not read telegram updates", slog.String("error", err.Error()))
 			select {
 			case <-ctx.Done():
 				return
-			case <-time.After(10 * time.Second):
+			case <-time.After(b.retryAfter()):
 			}
 			continue
 		}
+		conflicts = 0
 		offset = next
 
 		for _, update := range updates {
