@@ -199,3 +199,26 @@ func TestHumanBytes(t *testing.T) {
 		}
 	}
 }
+
+func TestContainersWord(t *testing.T) {
+	cases := map[int]string{
+		1: "контейнер", 2: "контейнера", 4: "контейнера",
+		5: "контейнеров", 11: "контейнеров", 21: "контейнер", 22: "контейнера",
+	}
+	for n, want := range cases {
+		if got := containersWord(n); got != want {
+			t.Errorf("containersWord(%d) = %q, want %q", n, got, want)
+		}
+	}
+}
+
+func TestDockerProbeCountsContainersInWords(t *testing.T) {
+	body := `[{"Names":["/stroy-api"],"State":"running","Status":"Up 1 day (healthy)"}]`
+	server := dockerServer(t, body)
+	probe := DockerProbe{BaseURL: server.URL, Client: server.Client(), Expect: []string{"stroy-api"}}
+
+	res := probe.Probe(context.Background())
+	if !res.OK || !strings.Contains(res.Detail, "1 контейнер на месте") {
+		t.Fatalf("detail = %q", res.Detail)
+	}
+}

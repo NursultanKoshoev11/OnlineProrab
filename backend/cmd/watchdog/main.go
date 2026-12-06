@@ -70,7 +70,7 @@ func run() error {
 
 	docker := &watchdog.DockerProbe{
 		SocketPath: envOr("WATCHDOG_DOCKER_SOCKET", "/var/run/docker.sock"),
-		Expect:     splitList(envOr("WATCHDOG_CONTAINERS", "stroy-api,stroy-postgres,stroy-caddy,stroy-website")),
+		Expect:     splitList(envOr("WATCHDOG_CONTAINERS", "stroy-api,stroy-postgres,stroy-caddy,stroy-website,stroy-obank-billing,stroy-access-bot")),
 	}
 
 	probes := []watchdog.Prober{

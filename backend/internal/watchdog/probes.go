@@ -298,7 +298,7 @@ func (p DockerProbe) Probe(ctx context.Context) Status {
 	return Status{
 		Name:   p.Name(),
 		OK:     true,
-		Detail: fmt.Sprintf("Все %d контейнера на месте и здоровы", len(p.Expect)),
+		Detail: fmt.Sprintf("Все %d %s на месте и здоровы", len(p.Expect), containersWord(len(p.Expect))),
 	}
 }
 
