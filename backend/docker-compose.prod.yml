@@ -189,8 +189,11 @@ services:
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
       # No JWT secret and no S3 credentials here on purpose: this process
       # only talks to Telegram and the database.
-      SUPPORT_TELEGRAM_BOT_TOKEN: ${SUPPORT_TELEGRAM_BOT_TOKEN:?SUPPORT_TELEGRAM_BOT_TOKEN is required}
-      TELEGRAM_ACCESS_BOT_ADMIN_IDS: ${TELEGRAM_ACCESS_BOT_ADMIN_IDS:?TELEGRAM_ACCESS_BOT_ADMIN_IDS is required}
+      # Not marked required here: `compose config` has to render without the
+      # secrets, and the bot already refuses to start without a token or
+      # without an administrator, which fails loudly in its own log.
+      SUPPORT_TELEGRAM_BOT_TOKEN: ${SUPPORT_TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_ACCESS_BOT_ADMIN_IDS: ${TELEGRAM_ACCESS_BOT_ADMIN_IDS:-}
       TELEGRAM_ACCESS_BOT_POLL_TIMEOUT_SECONDS: ${TELEGRAM_ACCESS_BOT_POLL_TIMEOUT_SECONDS:-25}
       WATCHDOG_REPORT_URL: ${WATCHDOG_REPORT_URL:-http://stroy-watchdog:8081/report}
     volumes:
