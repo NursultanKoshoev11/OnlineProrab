@@ -132,10 +132,22 @@ func (b *Bot) Handle(ctx context.Context, update Update) (string, bool) {
 	}
 	argument = strings.TrimSpace(argument)
 
-	switch command {
+	if reply, known := b.Report(ctx, command, argument); known {
+		return reply, true
+	}
+	return "Не знаю такой команды. /help покажет список.", true
+}
+
+// Report answers one command. The second result is false when the command is
+// not the watchdog's, which is how the access bot asks whether a command it
+// does not recognise belongs here.
+func (b *Bot) Report(ctx context.Context, command, argument string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(command)) {
 	case "/start", "/help":
 		return helpText(), true
-	case "/status":
+	// /status reads as "the user's status" in the access bot, so the stack
+	// goes by /server there. Both names work, to keep one vocabulary.
+	case "/server", "/status":
 		return b.statusReport(ctx), true
 	case "/stats":
 		return CollectStats(ctx, b.DB).Format(b.now()), true
@@ -147,7 +159,7 @@ func (b *Bot) Handle(ctx context.Context, update Update) (string, bool) {
 		b.Monitor.Mute(time.Time{})
 		return "🔔 Оповещения снова включены.", true
 	default:
-		return "Не знаю такой команды. /help покажет список.", true
+		return "", false
 	}
 }
 

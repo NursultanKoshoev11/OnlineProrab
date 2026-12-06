@@ -548,6 +548,30 @@ else
   echo "the watchdog container did not start; alerting may be down" >&2
 fi
 
+# The access bot answers the administrators in Telegram.  It used to run from
+# an image built by hand in its own Compose project, so that container has to
+# go before this one starts: Telegram serves a bot token's updates to a single
+# reader, and two readers steal them from each other.  Removing it first leaves
+# a short gap with no reader, which costs nothing — Telegram keeps undelivered
+# updates for a day.
+while IFS= read -r legacy_access_bot; do
+  [[ -n "$legacy_access_bot" ]] || continue
+  echo "Removing the previous access bot container $legacy_access_bot."
+  timeout --signal=TERM --kill-after=15s 60s docker rm --force "$legacy_access_bot" ||
+    echo "could not remove the previous access bot container $legacy_access_bot" >&2
+done < <(
+  docker ps --all \
+    --filter 'label=com.docker.compose.service=access-bot' \
+    --format '{{.ID}} {{.Label "com.docker.compose.project"}}' |
+    awk -v project="$compose_project" '$2 != project { print $1 }'
+)
+if compose_bounded 120 "stroy-api:$deploy_sha" "$new_compose" \
+  up --detach --no-build --pull never --force-recreate access-bot; then
+  echo "Access bot is running the new release."
+else
+  echo "the access bot container did not start; granting access from Telegram is down" >&2
+fi
+
 # Keep the release history bounded.  Retained: the active release, the release
 # it would roll back to (its previous-release), the adopted baseline, and the
 # most recent releases.  Every other revision directory is removed together
