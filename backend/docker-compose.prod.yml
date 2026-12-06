@@ -96,6 +96,76 @@ services:
         mode: non-blocking
         max-buffer-size: 4m
 
+  # The watchdog runs the same image as the API, only a different binary, so
+  # it is always built from the code that is live. It watches the stack and
+  # reports to Telegram, and answers /status, /stats and /containers there.
+  # It is deliberately independent of the API container: when the API is the
+  # thing that is down, the watchdog has to still be running to say so.
+  watchdog:
+    image: ${API_IMAGE:?API_IMAGE is required}
+    pull_policy: never
+    container_name: stroy-watchdog
+    entrypoint: ["/app/watchdog"]
+    networks:
+      - production_proxy
+    environment:
+      APP_ENV: production
+      # Read-only access to the same database the API uses, with a pool of
+      # two connections so the report can never crowd out real traffic.
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+      # Falls back to the support bot and chat, which already exist on this
+      # host, unless a separate alert bot is configured.
+      ALERT_TELEGRAM_BOT_TOKEN: ${ALERT_TELEGRAM_BOT_TOKEN:-}
+      ALERT_TELEGRAM_CHAT_ID: ${ALERT_TELEGRAM_CHAT_ID:-}
+      SUPPORT_TELEGRAM_BOT_TOKEN: ${SUPPORT_TELEGRAM_BOT_TOKEN:-}
+      SUPPORT_TELEGRAM_CHAT_ID: ${SUPPORT_TELEGRAM_CHAT_ID:-}
+      WATCHDOG_INTERVAL: ${WATCHDOG_INTERVAL:-60s}
+      WATCHDOG_FAILURES_BEFORE_ALERT: ${WATCHDOG_FAILURES_BEFORE_ALERT:-2}
+      WATCHDOG_REPEAT: ${WATCHDOG_REPEAT:-6h}
+      WATCHDOG_DIGEST_HOUR: ${WATCHDOG_DIGEST_HOUR:-9}
+      # The container name, not the service name: the API container is
+      # adopted across Compose projects, so its service alias is not
+      # dependable while its name is.
+      WATCHDOG_API_HEALTH_URL: ${WATCHDOG_API_HEALTH_URL:-http://stroy-api:8080/health}
+      WATCHDOG_API_READY_URL: ${WATCHDOG_API_READY_URL:-http://stroy-api:8080/ready}
+      WATCHDOG_PUBLIC_API_URL: ${WATCHDOG_PUBLIC_API_URL:-https://api.stroy.com.kg/health}
+      WATCHDOG_WEBSITE_URL: ${WATCHDOG_WEBSITE_URL:-https://stroy.com.kg/}
+      WATCHDOG_CONTAINERS: ${WATCHDOG_CONTAINERS:-stroy-api,stroy-postgres,stroy-caddy,stroy-website,stroy-obank-billing}
+      WATCHDOG_DISK_PATH: /host-root
+      WATCHDOG_DISK_MAX_PERCENT: ${WATCHDOG_DISK_MAX_PERCENT:-85}
+      WATCHDOG_MEMORY_MIN_PERCENT: ${WATCHDOG_MEMORY_MIN_PERCENT:-10}
+      WATCHDOG_BACKUP_MARKER: ${WATCHDOG_BACKUP_MARKER:-/host-backup/last-success}
+      WATCHDOG_BACKUP_MAX_AGE: ${WATCHDOG_BACKUP_MAX_AGE:-8h}
+      TZ: ${WATCHDOG_TZ:-Asia/Bishkek}
+    volumes:
+      # Read-only, and only to ask which containers are up. The daemon
+      # socket is powerful, so nothing else in this container needs it.
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      # Any path on the root filesystem answers "how full is the disk"; a
+      # log directory is the least interesting one to expose.
+      - /var/log:/host-root:ro
+      # Where the backup script leaves its success marker.
+      - /var/lib/onlineprorab-backup:/host-backup:ro
+    # The socket is owned by root:docker, and this image runs as a normal
+    # user, so the container needs the host's docker group.
+    group_add:
+      - "${DOCKER_GROUP_ID:-986}"
+    read_only: true
+    tmpfs:
+      - /tmp:size=8m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    # Deliberately not awslogs: the API's log group feeds an error-pattern
+    # metric filter, and watchdog warnings are not API errors.
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
 volumes:
   onlineprorab_uploads:
     name: ${UPLOADS_VOLUME_NAME:-onlineprorab_uploads}

@@ -534,6 +534,20 @@ set_current "releases/$deploy_sha"
 deployment_committed=1
 echo "API release $deploy_sha is healthy and active."
 
+# The watchdog reports the stack's health to Telegram.  It is updated after
+# the API is committed and on purpose cannot fail the deployment: a monitoring
+# container that will not start is worth a line in the log, never a rollback of
+# a healthy API.  No --wait either, because it has no health check to wait for.
+if docker_group_id="$(getent group docker | cut -d: -f3)" && [[ -n "$docker_group_id" ]]; then
+  export DOCKER_GROUP_ID="$docker_group_id"
+fi
+if compose_bounded 120 "stroy-api:$deploy_sha" "$new_compose" \
+  up --detach --no-build --pull never --force-recreate watchdog; then
+  echo "Watchdog is running the new release."
+else
+  echo "the watchdog container did not start; alerting may be down" >&2
+fi
+
 # Keep the release history bounded.  Retained: the active release, the release
 # it would roll back to (its previous-release), the adopted baseline, and the
 # most recent releases.  Every other revision directory is removed together
