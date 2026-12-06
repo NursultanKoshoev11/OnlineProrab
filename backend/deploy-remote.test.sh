@@ -242,6 +242,16 @@ if ! grep -Fq 'up --detach --no-build --pull never --wait --wait-timeout 180 api
   echo "successful deployment did not start the API release" >&2
   exit 1
 fi
+if ! grep -Fq 'up --detach --no-build --pull never --force-recreate watchdog' "$docker_log"; then
+  echo "successful deployment did not start the watchdog" >&2
+  exit 1
+fi
+api_up_line="$(grep -n 'pull never --wait --wait-timeout 180 api' "$docker_log" | head -n 1 | cut -d: -f1)"
+watchdog_up_line="$(grep -n 'force-recreate watchdog' "$docker_log" | head -n 1 | cut -d: -f1)"
+if [[ -z "$watchdog_up_line" || "$watchdog_up_line" -le "$api_up_line" ]]; then
+  echo "the watchdog must be started after the API release is committed" >&2
+  exit 1
+fi
 backup_line="$(grep -n 'sudo -n /usr/bin/systemctl start --wait onlineprorab-backup.service' "$docker_log" | head -n 1 | cut -d: -f1)"
 up_line="$(grep -n 'up --detach' "$docker_log" | head -n 1 | cut -d: -f1)"
 if [[ -z "$backup_line" || "$backup_line" -ge "$up_line" ]]; then

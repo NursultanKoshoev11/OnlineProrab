@@ -12,8 +12,14 @@ UMask=0077
 EnvironmentFile=/etc/onlineprorab/backup.env
 Environment=UPLOAD_DIR=/var/lib/onlineprorab-backup/empty-uploads
 Environment=BACKUP_DIR=/var/backups/onlineprorab
+# Proof that a backup finished, for the watchdog to read. It holds only a
+# timestamp and the destination of the last snapshot.
+Environment=BACKUP_SUCCESS_MARKER=/var/lib/onlineprorab-backup/last-success
 StateDirectory=onlineprorab-backup
-StateDirectoryMode=0700
+# 0755 rather than 0700 so the watchdog container, which runs as its own
+# unprivileged user, can read the marker through a read-only mount. The
+# directory holds no secrets: the snapshots live in /var/backups.
+StateDirectoryMode=0755
 ExecStart=/bin/sh ${DEPLOY_PATH}/current/backend/scripts/backup.sh
 
 NoNewPrivileges=true

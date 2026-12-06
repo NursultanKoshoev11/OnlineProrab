@@ -15,6 +15,11 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
     -ldflags="-s -w" \
     -o /out/storage-migrate \
     ./cmd/storage-migrate
+RUN CGO_ENABLED=0 GOOS=linux go build \
+    -trimpath \
+    -ldflags="-s -w" \
+    -o /out/watchdog \
+    ./cmd/watchdog
 
 FROM alpine:3.24
 
@@ -27,6 +32,7 @@ RUN apk add --no-cache ca-certificates tzdata \
 WORKDIR /app
 COPY --from=build --chown=onlineprorab:onlineprorab /out/api /app/api
 COPY --from=build --chown=onlineprorab:onlineprorab /out/storage-migrate /app/storage-migrate
+COPY --from=build --chown=onlineprorab:onlineprorab /out/watchdog /app/watchdog
 
 ENV HTTP_ADDR=:8080
 ENV UPLOAD_DIR=/data/uploads

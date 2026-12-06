@@ -10,6 +10,10 @@ APP_ENV="${APP_ENV:-development}"
 S3_BACKUP_BUCKET="${S3_BACKUP_BUCKET:-}"
 BACKUP_AGE_RECIPIENTS_FILE="${BACKUP_AGE_RECIPIENTS_FILE:-}"
 BACKUP_METRIC_NAMESPACE="${BACKUP_METRIC_NAMESPACE:-}"
+# Touched only when a backup finishes. The watchdog reads its timestamp, so a
+# run that dies halfway leaves the marker stale and gets reported, which is
+# the failure mode that used to pass unnoticed.
+BACKUP_SUCCESS_MARKER="${BACKUP_SUCCESS_MARKER:-}"
 
 case "$APP_ENV" in
   staging|production)
@@ -215,5 +219,19 @@ for snapshot_dir in "$BACKUP_DIR"/*; do
   esac
   find "$snapshot_dir" -maxdepth 0 -mtime "+$RETENTION_DAYS" -exec rm -rf {} \;
 done
+
+# The marker is world-readable on purpose: the watchdog container mounts this
+# directory read-only and runs as an unprivileged user of its own.
+if [ -n "$BACKUP_SUCCESS_MARKER" ]; then
+  marker_dir="${BACKUP_SUCCESS_MARKER%/*}"
+  if [ "$marker_dir" != "$BACKUP_SUCCESS_MARKER" ] && [ ! -d "$marker_dir" ]; then
+    mkdir -p "$marker_dir" || echo "could not create $marker_dir for the backup marker" >&2
+  fi
+  if printf '%s\n' "$backup_reference" > "$BACKUP_SUCCESS_MARKER"; then
+    chmod 0644 "$BACKUP_SUCCESS_MARKER" || true
+  else
+    echo "could not write the backup success marker $BACKUP_SUCCESS_MARKER" >&2
+  fi
+fi
 
 printf '%s\n' "$backup_reference"
