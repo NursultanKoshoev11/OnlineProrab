@@ -173,6 +173,47 @@ services:
         max-size: 10m
         max-file: "3"
 
+  # The administrators' bot: it grants access by phone number, shows a
+  # client's analytics, and — because Telegram serves a token's updates to a
+  # single reader — it is also where the questions about the server are
+  # answered. It asks the watchdog over this network and relays the answer.
+  access-bot:
+    image: ${API_IMAGE:?API_IMAGE is required}
+    pull_policy: never
+    container_name: stroy-access-bot
+    entrypoint: ["/app/accessbot"]
+    networks:
+      - production_proxy
+    environment:
+      APP_ENV: production
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+      # No JWT secret and no S3 credentials here on purpose: this process
+      # only talks to Telegram and the database.
+      SUPPORT_TELEGRAM_BOT_TOKEN: ${SUPPORT_TELEGRAM_BOT_TOKEN:?SUPPORT_TELEGRAM_BOT_TOKEN is required}
+      TELEGRAM_ACCESS_BOT_ADMIN_IDS: ${TELEGRAM_ACCESS_BOT_ADMIN_IDS:?TELEGRAM_ACCESS_BOT_ADMIN_IDS is required}
+      TELEGRAM_ACCESS_BOT_POLL_TIMEOUT_SECONDS: ${TELEGRAM_ACCESS_BOT_POLL_TIMEOUT_SECONDS:-25}
+      WATCHDOG_REPORT_URL: ${WATCHDOG_REPORT_URL:-http://stroy-watchdog:8081/report}
+    volumes:
+      # The database connection verifies the server certificate.
+      - /etc/onlineprorab/postgres-ca.crt:/etc/onlineprorab/postgres-ca.crt:ro
+    # The image's health check belongs to the API, which serves HTTP; this
+    # process only talks to Telegram.
+    healthcheck:
+      disable: true
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
 volumes:
   onlineprorab_uploads:
     name: ${UPLOADS_VOLUME_NAME:-onlineprorab_uploads}

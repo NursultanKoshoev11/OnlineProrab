@@ -41,13 +41,27 @@ At 09:00 (Asia/Bishkek) it sends the daily summary — the same text as
 Messages from any other chat are ignored silently, so the bot cannot be driven
 by whoever finds its username.
 
-**Commands need a bot of the watchdog's own.** Telegram gives a token's
-updates to a single long-poll reader, and the support token is already read by
-the access bot — a second reader steals its updates and breaks subscription
-grants. So the watchdog polls only when `ALERT_TELEGRAM_BOT_TOKEN` is set and
-differs from `SUPPORT_TELEGRAM_BOT_TOKEN`. With the shared token it still
-alerts and sends the daily summary; it just does not answer. If a conflict
-shows up anyway, it gives up after three attempts rather than fighting.
+**Who reads the chat.** Telegram gives a token's updates to a single
+long-poll reader, and that reader is the access bot (`/app/accessbot`), which
+grants subscriptions. So the watchdog does not read the chat at all: the
+access bot forwards the commands it does not own to the watchdog's report
+endpoint and relays the answer, which keeps one bot for everything. There
+`/status` means a client's access, so the stack goes by `/server`; the
+watchdog answers to both names.
+
+The watchdog polls Telegram itself only when `ALERT_TELEGRAM_BOT_TOKEN` is set
+and differs from `SUPPORT_TELEGRAM_BOT_TOKEN` — that is, when it has a bot of
+its own. With the shared token it alerts and sends the daily summary without
+reading. If a conflict shows up anyway, it gives up after three attempts
+rather than fighting another reader.
+
+### The report endpoint
+
+`cmd/watchdog` serves `GET /report?cmd=<command>&arg=<argument>` on `:8081`,
+never published outside the Docker network. It answers in plain text with the
+HTML stripped, because the access bot sends plain text; `&format=html` keeps
+the tags. An unknown command is a 404, which is how the access bot asks
+whether a command belongs here.
 
 ## Configuration
 

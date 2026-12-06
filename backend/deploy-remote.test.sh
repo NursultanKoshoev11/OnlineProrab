@@ -246,6 +246,10 @@ if ! grep -Fq 'up --detach --no-build --pull never --force-recreate watchdog' "$
   echo "successful deployment did not start the watchdog" >&2
   exit 1
 fi
+if ! grep -Fq 'up --detach --no-build --pull never --force-recreate access-bot' "$docker_log"; then
+  echo "successful deployment did not start the access bot" >&2
+  exit 1
+fi
 api_up_line="$(grep -n 'pull never --wait --wait-timeout 180 api' "$docker_log" | head -n 1 | cut -d: -f1)"
 watchdog_up_line="$(grep -n 'force-recreate watchdog' "$docker_log" | head -n 1 | cut -d: -f1)"
 if [[ -z "$watchdog_up_line" || "$watchdog_up_line" -le "$api_up_line" ]]; then
