@@ -339,3 +339,63 @@ func TestStatsWithoutADatabase(t *testing.T) {
 		t.Fatalf("want one problem, got %v", stats.Problems)
 	}
 }
+
+func TestBotStopsPollingWhenAnotherBotOwnsTheToken(t *testing.T) {
+	// Telegram hands a token's updates to one reader. Fighting over them
+	// would break the other bot, so the loop has to give up.
+	var polls int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		polls++
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"ok":false,"error_code":409,"description":"Conflict: terminated by other getUpdates request"}`))
+	}))
+	defer server.Close()
+
+	bot, _ := botFixture(t)
+	bot.Telegram = &Telegram{Token: "t", ChatID: "777", BaseURL: server.URL, HTTP: server.Client()}
+	bot.RetryAfter = time.Millisecond
+
+	done := make(chan struct{})
+	go func() {
+		bot.Run(context.Background())
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run kept retrying a conflict instead of giving up")
+	}
+	if polls > conflictsBeforeGivingUp {
+		t.Fatalf("want at most %d attempts, got %d", conflictsBeforeGivingUp, polls)
+	}
+}
+
+func TestBotKeepsRetryingOrdinaryFailures(t *testing.T) {
+	var polls int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		polls++
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer server.Close()
+
+	bot, _ := botFixture(t)
+	bot.Telegram = &Telegram{Token: "t", ChatID: "777", BaseURL: server.URL, HTTP: server.Client()}
+	bot.RetryAfter = time.Millisecond
+
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	bot.Run(ctx)
+
+	if polls <= conflictsBeforeGivingUp {
+		t.Fatalf("a server error is not a conflict and must be retried, got %d attempts", polls)
+	}
+}
+
+func TestIsConflict(t *testing.T) {
+	if !isConflict(errors.New("telegram ответил 409: Conflict")) {
+		t.Fatal("a 409 must be recognised")
+	}
+	if isConflict(errors.New("telegram ответил 500")) || isConflict(nil) {
+		t.Fatal("only a 409 is a conflict")
+	}
+}

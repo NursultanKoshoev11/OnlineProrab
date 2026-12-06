@@ -41,6 +41,14 @@ At 09:00 (Asia/Bishkek) it sends the daily summary — the same text as
 Messages from any other chat are ignored silently, so the bot cannot be driven
 by whoever finds its username.
 
+**Commands need a bot of the watchdog's own.** Telegram gives a token's
+updates to a single long-poll reader, and the support token is already read by
+the access bot — a second reader steals its updates and breaks subscription
+grants. So the watchdog polls only when `ALERT_TELEGRAM_BOT_TOKEN` is set and
+differs from `SUPPORT_TELEGRAM_BOT_TOKEN`. With the shared token it still
+alerts and sends the daily summary; it just does not answer. If a conflict
+shows up anyway, it gives up after three attempts rather than fighting.
+
 ## Configuration
 
 The container needs a bot token and a chat id. It falls back to
@@ -73,6 +81,8 @@ Everything else has a default and is overridable through the host's `.env`:
   the root filesystem's free space. Any path on that filesystem would do; a
   log directory is the least interesting one to expose.
 - `/var/lib/onlineprorab-backup` read-only, to read the backup marker.
+- `/etc/onlineprorab/postgres-ca.crt` read-only: the database URL uses
+  `sslmode=verify-full`, so without the CA file there is no connection at all.
 - The database, through a pool of at most two connections, with read-only
   count queries.
 

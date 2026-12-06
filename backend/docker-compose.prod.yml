@@ -146,6 +146,13 @@ services:
       - /var/log:/host-root:ro
       # Where the backup script leaves its success marker.
       - /var/lib/onlineprorab-backup:/host-backup:ro
+      # The database connection verifies the server certificate, so the
+      # watchdog needs the same CA file the API mounts.
+      - /etc/onlineprorab/postgres-ca.crt:/etc/onlineprorab/postgres-ca.crt:ro
+    # The image's health check asks /health over HTTP, which only the API
+    # serves. Left in place it would mark this container unhealthy forever.
+    healthcheck:
+      disable: true
     # The socket is owned by root:docker, and this image runs as a normal
     # user, so the container needs the host's docker group.
     group_add:

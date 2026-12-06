@@ -37,12 +37,24 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
+	alertToken := strings.TrimSpace(os.Getenv("ALERT_TELEGRAM_BOT_TOKEN"))
+	supportToken := strings.TrimSpace(os.Getenv("SUPPORT_TELEGRAM_BOT_TOKEN"))
+
 	telegram := &watchdog.Telegram{
-		Token:  firstNonEmpty(os.Getenv("ALERT_TELEGRAM_BOT_TOKEN"), os.Getenv("SUPPORT_TELEGRAM_BOT_TOKEN")),
+		Token:  firstNonEmpty(alertToken, supportToken),
 		ChatID: firstNonEmpty(os.Getenv("ALERT_TELEGRAM_CHAT_ID"), os.Getenv("SUPPORT_TELEGRAM_CHAT_ID")),
 	}
 	if !telegram.Configured() {
 		return errors.New("neither ALERT_TELEGRAM_* nor SUPPORT_TELEGRAM_* is set, so the watchdog would have nowhere to report")
+	}
+
+	// Sending is safe to share with another bot; long-polling is not. Telegram
+	// hands a token's updates to one reader, so a second one steals them — and
+	// the support token is already read by the access bot. Commands therefore
+	// require a bot of the watchdog's own, while alerts work either way.
+	commandsEnabled := alertToken != "" && alertToken != supportToken
+	if !commandsEnabled {
+		slog.Warn("watchdog answers no commands: it is using the support bot token, which another bot already polls. Create a bot for the watchdog and set ALERT_TELEGRAM_BOT_TOKEN and ALERT_TELEGRAM_CHAT_ID.")
 	}
 
 	pool, err := openPool(ctx, os.Getenv("DATABASE_URL"))
@@ -124,18 +136,21 @@ func run() error {
 		slog.String("interval", interval.String()),
 	)
 
-	announceStart(ctx, telegram, len(probes), interval)
+	announceStart(ctx, telegram, len(probes), interval, commandsEnabled)
 
 	var wg sync.WaitGroup
-	wg.Add(3)
+	wg.Add(2)
 	go func() {
 		defer wg.Done()
 		monitor.Run(ctx, interval)
 	}()
-	go func() {
-		defer wg.Done()
-		bot.Run(ctx)
-	}()
+	if commandsEnabled {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			bot.Run(ctx)
+		}()
+	}
 	go func() {
 		defer wg.Done()
 		runDigest(ctx, telegram, queryer)
@@ -148,12 +163,16 @@ func run() error {
 
 // announceStart tells the chat the watchdog is alive. Without it, silence is
 // ambiguous: a healthy stack and a dead watchdog look exactly the same.
-func announceStart(ctx context.Context, telegram *watchdog.Telegram, probeCount int, interval time.Duration) {
+func announceStart(ctx context.Context, telegram *watchdog.Telegram, probeCount int, interval time.Duration, commands bool) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 
 	text := fmt.Sprintf("🤖 Сторож запущен.\nПроверок: %d, раз в %s.\n/help — что умею.",
 		probeCount, interval)
+	if !commands {
+		text = fmt.Sprintf("🤖 Сторож запущен.\nПроверок: %d, раз в %s.\n\nКоманды пока не работают: бот делит токен с ботом доступа, а читать сообщения может только один. Нужен отдельный бот — тогда появятся /status и /stats.",
+			probeCount, interval)
+	}
 	if err := telegram.Send(ctx, text); err != nil {
 		slog.Warn("watchdog could not announce its start", slog.String("error", err.Error()))
 	}
