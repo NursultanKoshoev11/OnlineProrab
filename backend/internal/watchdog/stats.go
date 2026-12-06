@@ -89,8 +89,11 @@ func CollectStats(ctx context.Context, db Queryer) Stats {
 
 	scalar("обращения за неделю",
 		`SELECT count(*) FROM support_tickets WHERE created_at >= now() - interval '7 days'`, &s.TicketsWeek)
+	// Only 'failed' counts: 'not_configured' means the channel was never set
+	// up (WhatsApp is not), which is a decision rather than an incident, and
+	// counting it would leave a warning standing in the report forever.
 	scalar("недоставленные обращения",
-		`SELECT count(*) FROM support_tickets WHERE delivery_status NOT IN ('sent')`, &s.TicketsFailed)
+		`SELECT count(*) FROM support_tickets WHERE delivery_status = 'failed'`, &s.TicketsFailed)
 
 	return s
 }
@@ -115,7 +118,7 @@ func (s Stats) Format(now time.Time) string {
 
 	fmt.Fprintf(&b, "<b>Поддержка</b>\nОбращений за неделю: %d", s.TicketsWeek)
 	if s.TicketsFailed > 0 {
-		fmt.Fprintf(&b, "\n⚠️ Не доставлено в Telegram: %d", s.TicketsFailed)
+		fmt.Fprintf(&b, "\n⚠️ Не доставлено: %d", s.TicketsFailed)
 	}
 
 	if len(s.Problems) > 0 {
