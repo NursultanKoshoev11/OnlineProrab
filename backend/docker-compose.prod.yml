@@ -130,7 +130,7 @@ services:
       WATCHDOG_API_READY_URL: ${WATCHDOG_API_READY_URL:-http://stroy-api:8080/ready}
       WATCHDOG_PUBLIC_API_URL: ${WATCHDOG_PUBLIC_API_URL:-https://api.stroy.com.kg/health}
       WATCHDOG_WEBSITE_URL: ${WATCHDOG_WEBSITE_URL:-https://stroy.com.kg/}
-      WATCHDOG_CONTAINERS: ${WATCHDOG_CONTAINERS:-stroy-api,stroy-postgres,stroy-caddy,stroy-website,stroy-obank-billing}
+      WATCHDOG_CONTAINERS: ${WATCHDOG_CONTAINERS:-stroy-api,stroy-postgres,stroy-caddy,stroy-website,stroy-obank-billing,stroy-access-bot}
       WATCHDOG_DISK_PATH: /host-root
       WATCHDOG_DISK_MAX_PERCENT: ${WATCHDOG_DISK_MAX_PERCENT:-85}
       WATCHDOG_MEMORY_MIN_PERCENT: ${WATCHDOG_MEMORY_MIN_PERCENT:-10}

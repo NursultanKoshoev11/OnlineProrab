@@ -272,6 +272,24 @@ func timesWord(n int) string {
 	}
 }
 
+// containersWord picks the Russian form of "контейнер" for a count, so the report
+// reads like a sentence rather than a template.
+func containersWord(n int) string {
+	if n < 0 {
+		n = -n
+	}
+	switch {
+	case n%100 >= 11 && n%100 <= 14:
+		return "контейнеров"
+	case n%10 == 1:
+		return "контейнер"
+	case n%10 >= 2 && n%10 <= 4:
+		return "контейнера"
+	default:
+		return "контейнеров"
+	}
+}
+
 func reminderMessage(res Status, down time.Duration) string {
 	return fmt.Sprintf("🔴 Всё ещё сломано: %s\n%s\n\nНе работает уже %s.",
 		res.Name, res.Detail, humanDuration(down))
