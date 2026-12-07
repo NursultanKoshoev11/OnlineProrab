@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -343,9 +344,11 @@ func TestStatsWithoutADatabase(t *testing.T) {
 func TestBotStopsPollingWhenAnotherBotOwnsTheToken(t *testing.T) {
 	// Telegram hands a token's updates to one reader. Fighting over them
 	// would break the other bot, so the loop has to give up.
-	var polls int
+	// The handler runs on the server's own goroutine, so the count has to be
+	// atomic: the test reads it while a request may still be in flight.
+	var polls atomic.Int64
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		polls++
+		polls.Add(1)
 		w.WriteHeader(http.StatusConflict)
 		_, _ = w.Write([]byte(`{"ok":false,"error_code":409,"description":"Conflict: terminated by other getUpdates request"}`))
 	}))
@@ -365,15 +368,17 @@ func TestBotStopsPollingWhenAnotherBotOwnsTheToken(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("Run kept retrying a conflict instead of giving up")
 	}
-	if polls > conflictsBeforeGivingUp {
-		t.Fatalf("want at most %d attempts, got %d", conflictsBeforeGivingUp, polls)
+	if attempts := polls.Load(); attempts > conflictsBeforeGivingUp {
+		t.Fatalf("want at most %d attempts, got %d", conflictsBeforeGivingUp, attempts)
 	}
 }
 
 func TestBotKeepsRetryingOrdinaryFailures(t *testing.T) {
-	var polls int
+	// The handler runs on the server's own goroutine, so the count has to be
+	// atomic: the test reads it while a request may still be in flight.
+	var polls atomic.Int64
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		polls++
+		polls.Add(1)
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	defer server.Close()
@@ -386,8 +391,8 @@ func TestBotKeepsRetryingOrdinaryFailures(t *testing.T) {
 	defer cancel()
 	bot.Run(ctx)
 
-	if polls <= conflictsBeforeGivingUp {
-		t.Fatalf("a server error is not a conflict and must be retried, got %d attempts", polls)
+	if attempts := polls.Load(); attempts <= conflictsBeforeGivingUp {
+		t.Fatalf("a server error is not a conflict and must be retried, got %d attempts", attempts)
 	}
 }
 
