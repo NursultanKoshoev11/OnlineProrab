@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:online_prorab/services/kyrgyz_phone.dart';
 import 'package:online_prorab/app/online_prorab_theme.dart';
 import 'package:online_prorab/features/projects/project_team_repository.dart';
 import 'package:online_prorab/services/api_error_messages.dart';
@@ -382,7 +383,7 @@ class _ProjectInviteDialogState extends State<ProjectInviteDialog> {
             keyboardType: TextInputType.phone,
             decoration: const InputDecoration(
               labelText: 'Номер телефона',
-              hintText: '+996 700 000 000',
+              hintText: kyrgyzPhoneHint,
               prefixIcon: Icon(Icons.phone_outlined),
             ),
           ),
@@ -413,11 +414,13 @@ class _ProjectInviteDialogState extends State<ProjectInviteDialog> {
         ),
         FilledButton(
           onPressed: () {
-            final phone = phoneController.text
-                .replaceAll(RegExp(r'[ ()-]'), '')
-                .trim();
-            if (!RegExp(r'^\+?[0-9]{9,15}$').hasMatch(phone)) {
-              setState(() => error = 'Введите корректный номер телефона.');
+            // An invitation is only worth sending if the invitee can log
+            // in, and logging in needs an SMS: the same rule as the login
+            // screen, checked here so the dialog can say what is wrong.
+            final phone = normalizeKyrgyzPhone(phoneController.text);
+            final phoneError = kyrgyzPhoneError(phone);
+            if (phoneError != null) {
+              setState(() => error = phoneError);
               return;
             }
             Navigator.of(

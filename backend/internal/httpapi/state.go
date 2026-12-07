@@ -42,6 +42,7 @@ type State struct {
 	SubscriptionPriceOverrideKGS int
 	SMSSender                    SMSSender
 	SMSDailyLimit                int
+	SMSExtraMobileBlocks         []string
 	SupportTelegramBotToken      string
 	SupportTelegramChatID        string
 	SupportTelegramURL           string
@@ -85,6 +86,7 @@ func SetState(cfg config.Config, db *database.DB, smsSender SMSSender, fileStore
 		ReviewSMSCode:                cfg.ReviewSMSCode,
 		SMSSender:                    smsSender,
 		SMSDailyLimit:                cfg.SMSDailyLimit,
+		SMSExtraMobileBlocks:         append([]string(nil), cfg.SMSExtraMobileBlocks...),
 		SupportTelegramBotToken:      cfg.SupportTelegramBotToken,
 		SupportTelegramChatID:        cfg.SupportTelegramChatID,
 		SupportTelegramURL:           cfg.SupportTelegramURL,

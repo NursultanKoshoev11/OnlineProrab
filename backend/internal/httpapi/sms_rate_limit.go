@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/NursultanKoshoev11/OnlineProrab/backend/internal/phone"
 )
 
 const (
@@ -17,8 +19,10 @@ const (
 	smsHourlyLimit              = 6
 	smsRequestRemoteHourlyLimit = 30
 	smsDailyBudgetWindow        = 24 * time.Hour
-	// Login SMS are only sent to Kyrgyz numbers: the service is local and
-	// foreign or premium-rate destinations are the usual SMS-pumping target.
+	// Login SMS are only sent to Kyrgyz mobile numbers: the service is local,
+	// a landline cannot receive an SMS at all, and foreign or premium-rate
+	// destinations are the usual SMS-pumping target. The mobile blocks live in
+	// internal/phone, next to the normalizer that produces this form.
 	smsSupportedCountryPrefix = "+996"
 	fallbackSMSDailyLimit     = 300
 	// Numbers without an account (new sign-ups, and anything an attacker
@@ -27,6 +31,42 @@ const (
 	// every customer out of login for a day.
 	smsNewNumberBudgetPercent = 70
 )
+
+// smsDeliveryRejection reports why a login code cannot be sent to a canonical
+// phone number, or "" when the number can receive one. Only a Kyrgyz mobile
+// number can: a landline burns provider balance on a message that never
+// arrives, and a foreign number costs several times as much on a service with
+// no customers abroad. Each answer names the one thing that is wrong, because
+// "invalid phone number" leaves the caller guessing which part to fix.
+func smsDeliveryRejection(number string) string {
+	if !strings.HasPrefix(number, smsSupportedCountryPrefix) {
+		return "Вход доступен только по номерам Кыргызстана (+996)"
+	}
+	nsn := phone.KyrgyzNSN(number)
+	if nsn == "" {
+		return "После +996 должно быть девять цифр. Проверьте номер"
+	}
+	block := nsn[:3]
+	if phone.IsKyrgyzMobileBlock(block) || smsBlockAllowedByOperator(block) {
+		return ""
+	}
+	// The block, never the number: this line says which allocation may be
+	// missing from the list without putting a subscriber number in the logs.
+	slog.Warn("sms_non_mobile_block_rejected", "block", block)
+	return "Вход только с мобильного номера: на городской номер SMS не приходит"
+}
+
+// smsBlockAllowedByOperator reports whether SMS_EXTRA_MOBILE_BLOCKS adds this
+// block. It is the escape hatch for a block the regulator allocated after the
+// built-in list was written.
+func smsBlockAllowedByOperator(block string) bool {
+	for _, allowed := range appState.SMSExtraMobileBlocks {
+		if allowed == block {
+			return true
+		}
+	}
+	return false
+}
 
 func smsDailyLimit() int {
 	if appState.SMSDailyLimit > 0 {

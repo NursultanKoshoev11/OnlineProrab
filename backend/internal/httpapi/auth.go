@@ -107,9 +107,11 @@ func RequestSMSCode(w http.ResponseWriter, r *http.Request) {
 	reviewPhone := isReviewPhone(req.Phone)
 	stagingTestPhone := isStagingTestPhone(req.Phone)
 	providerDelivery := appState.SMSSender != nil && !reviewPhone && !stagingTestPhone
-	if providerDelivery && !strings.HasPrefix(req.Phone, smsSupportedCountryPrefix) {
-		Error(w, http.StatusBadRequest, "Вход доступен только по номерам Кыргызстана (+996)")
-		return
+	if providerDelivery {
+		if rejection := smsDeliveryRejection(req.Phone); rejection != "" {
+			Error(w, http.StatusBadRequest, rejection)
+			return
+		}
 	}
 	if providerDelivery {
 		exhausted, err := smsDailyBudgetExhausted(r.Context(), req.Phone)

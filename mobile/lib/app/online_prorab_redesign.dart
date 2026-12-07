@@ -19,6 +19,7 @@ import 'package:online_prorab/services/auth_repository.dart';
 import 'package:online_prorab/services/project_file_download_service.dart';
 import 'package:online_prorab/services/session_store.dart';
 import 'package:online_prorab/services/demo_mode.dart';
+import 'package:online_prorab/services/kyrgyz_phone.dart';
 import 'package:online_prorab/services/crashlytics_config.dart';
 import 'package:online_prorab/services/realtime_service.dart';
 import 'package:online_prorab/services/push_notification_service.dart';
