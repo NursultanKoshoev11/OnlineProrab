@@ -89,7 +89,7 @@ class _LoginScreenState extends State<_LoginScreen> {
                     keyboardType: TextInputType.phone,
                     enabled: !_busy && !_requested,
                     decoration: const InputDecoration(
-                      labelText: 'Номер телефона',
+                      labelText: 'Мобильный номер',
                       prefixIcon: Icon(Icons.phone_outlined),
                     ),
                   ),
@@ -212,7 +212,7 @@ class _LoginScreenState extends State<_LoginScreen> {
   }
 
   Future<void> _resendCode() async {
-    final phone = _phone.text.trim();
+    final phone = normalizeKyrgyzPhone(_phone.text);
     setState(() {
       _busy = true;
       _error = null;
@@ -233,9 +233,13 @@ class _LoginScreenState extends State<_LoginScreen> {
   }
 
   Future<void> _submit() async {
-    final phone = _phone.text.trim();
-    if (phone.length < 9) {
-      setState(() => _error = 'Введите корректный номер телефона');
+    final phone = normalizeKyrgyzPhone(_phone.text);
+    // The server has the final say on which operator blocks can receive an
+    // SMS; this only catches what the app can be sure of, so an obvious
+    // mistake does not cost a request.
+    final shapeError = kyrgyzPhoneError(phone);
+    if (shapeError != null) {
+      setState(() => _error = shapeError);
       return;
     }
     setState(() {

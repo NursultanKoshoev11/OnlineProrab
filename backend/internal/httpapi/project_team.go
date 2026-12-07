@@ -111,6 +111,13 @@ func CreateProjectInvite(w http.ResponseWriter, r *http.Request) {
 		Error(w, http.StatusBadRequest, "project_id, valid phone and role are required")
 		return
 	}
+	// An invitation is only useful if the invitee can log in, and logging in
+	// means receiving an SMS. Turning a landline or a foreign number away here
+	// saves the owner from an invitation that can never be accepted.
+	if rejection := smsDeliveryRejection(req.Phone); rejection != "" {
+		Error(w, http.StatusBadRequest, rejection)
+		return
+	}
 
 	actorID := userIDFromContext(r.Context())
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)

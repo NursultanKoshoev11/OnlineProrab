@@ -15,7 +15,7 @@ void main() {
     await tester.ensureVisible(submit);
     await tester.tap(submit);
     await tester.pumpAndSettle();
-    expect(find.text('Введите корректный номер телефона'), findsOneWidget);
+    expect(find.text('После +996 нужно девять цифр'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await binding.takeScreenshot('12-login-validation');
     await tester.pumpWidget(const SizedBox.shrink());

@@ -20,7 +20,8 @@ void main() {
     expect(find.text('Получить код'), findsOneWidget);
     await tester.tap(find.text('Получить код'));
     await tester.pumpAndSettle();
-    expect(find.text('Введите корректный номер телефона'), findsOneWidget);
+    // The field starts at '+996', so the number is still nine digits short.
+    expect(find.text('После +996 нужно девять цифр'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();

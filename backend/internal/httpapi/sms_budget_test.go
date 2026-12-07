@@ -111,3 +111,82 @@ func TestRemoteClientKeyGroupsIPv6By64(t *testing.T) {
 		t.Fatalf("IPv4 clients keep their own address, got %q", got)
 	}
 }
+
+func TestRequestSMSCodeRefusesNumbersThatCannotReceiveOne(t *testing.T) {
+	sender := &recordingSMSSender{}
+	smsBudgetTestState(t, sender, 40)
+
+	// Every one of these is nine digits after +996, exactly like a mobile
+	// number, so only the operator block tells them apart.
+	for _, number := range []string{
+		"+996312881234", // Bishkek landline
+		"+996322212345", // Osh landline
+		"+996396312345", // Karakol landline
+		"+996522700000", // satellite
+		"+996800123456", // freephone
+		"+996991234567", // block the regulator has not allocated
+		"+996510123456", // Katel: operator closed, numbers disconnected
+	} {
+		if rec := requestCode(number); rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: expected 400, got %d: %s", number, rec.Code, rec.Body.String())
+		}
+	}
+	// A Kyrgyz number of the wrong length is not a number at all.
+	for _, number := range []string{"+99670012345", "+9967001234567"} {
+		if rec := requestCode(number); rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: expected 400, got %d: %s", number, rec.Code, rec.Body.String())
+		}
+	}
+	if len(sender.phones) != 0 {
+		t.Fatalf("no SMS may be sent to a number that cannot receive one, sent to %v", sender.phones)
+	}
+
+	// One number from each operator, including the blocks that are easy to
+	// forget: Beeline's lone 600, MEGA's 755, 880 and 888.
+	mobile := []string{
+		"+996700123456", "+996502123456", // O!
+		"+996555123456", "+996755123456", "+996880123456", "+996999123456", // MEGA
+		"+996225123456", "+996600123456", "+996779123456", // Beeline
+	}
+	for _, number := range mobile {
+		if rec := requestCode(number); rec.Code != http.StatusAccepted {
+			t.Fatalf("%s: expected 202, got %d: %s", number, rec.Code, rec.Body.String())
+		}
+	}
+	if len(sender.phones) != len(mobile) {
+		t.Fatalf("expected %d SMS, got %v", len(mobile), sender.phones)
+	}
+}
+
+func TestRequestSMSCodeAcceptsABlockAddedByTheOperator(t *testing.T) {
+	sender := &recordingSMSSender{}
+	smsBudgetTestState(t, sender, 10)
+
+	// A block the regulator allocates after this release has to work without
+	// one, so SMS_EXTRA_MOBILE_BLOCKS widens the list at runtime.
+	if rec := requestCode("+996991123456"); rec.Code != http.StatusBadRequest {
+		t.Fatalf("unknown block: expected 400, got %d: %s", rec.Code, rec.Body.String())
+	}
+	appState.SMSExtraMobileBlocks = []string{"991"}
+	if rec := requestCode("+996991123456"); rec.Code != http.StatusAccepted {
+		t.Fatalf("added block: expected 202, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if len(sender.phones) != 1 {
+		t.Fatalf("expected one SMS to the added block, got %v", sender.phones)
+	}
+}
+
+func TestRequestSMSCodeTellsTheCallerWhichPartIsWrong(t *testing.T) {
+	smsBudgetTestState(t, &recordingSMSSender{}, 10)
+
+	for number, want := range map[string]string{
+		"+447700900123": "Кыргызстана",
+		"+99670012345":  "девять цифр",
+		"+996312881234": "мобильного",
+	} {
+		body := requestCode(number).Body.String()
+		if !strings.Contains(body, want) {
+			t.Errorf("%s: answer %q does not mention %q", number, body, want)
+		}
+	}
+}

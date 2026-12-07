@@ -60,7 +60,12 @@ type Config struct {
 	SMSProvider            string
 	// SMSDailyLimit caps login SMS actually sent through the provider in any
 	// rolling 24 hours, so SMS pumping cannot drain the provider balance.
-	SMSDailyLimit              int
+	SMSDailyLimit int
+	// SMSExtraMobileBlocks adds three-digit Kyrgyz operator blocks to the
+	// built-in list of mobile blocks. The regulator allocates a new block
+	// once or twice a year, and waiting for a release would lock everyone
+	// holding a number from that block out of the app.
+	SMSExtraMobileBlocks       []string
 	StagingTestSMSPhone        string
 	StagingTestSMSCode         string
 	StagingTestPaymentPriceKGS int
@@ -212,6 +217,7 @@ func Load() (Config, error) {
 	cfg.AWSSessionToken = strings.TrimSpace(os.Getenv("AWS_SESSION_TOKEN"))
 	cfg.SMSProvider = strings.ToLower(strings.TrimSpace(os.Getenv("SMS_PROVIDER")))
 	cfg.SMSDailyLimit = smsDailyLimit
+	cfg.SMSExtraMobileBlocks = parseMobileBlocks(os.Getenv("SMS_EXTRA_MOBILE_BLOCKS"))
 	cfg.StagingTestSMSPhone = normalizePhone(os.Getenv("STAGING_TEST_SMS_PHONE"))
 	cfg.StagingTestSMSCode = strings.TrimSpace(os.Getenv("STAGING_TEST_SMS_CODE"))
 	cfg.StagingTestPaymentPriceKGS = stagingTestPaymentPriceKGS
@@ -823,6 +829,31 @@ func normalizePhoneList(value string) []string {
 		}
 	}
 	return phones
+}
+
+// parseMobileBlocks reads a comma-separated list of three-digit Kyrgyz
+// operator blocks, such as "991,992". Anything that is not exactly three
+// digits is dropped: a typo here would otherwise widen the SMS allowlist by
+// accident, which is the one thing the allowlist exists to prevent.
+func parseMobileBlocks(value string) []string {
+	blocks := make([]string, 0, 4)
+	for _, part := range strings.Split(value, ",") {
+		block := strings.TrimSpace(part)
+		if len(block) != 3 {
+			continue
+		}
+		digits := true
+		for _, ch := range block {
+			if ch < '0' || ch > '9' {
+				digits = false
+				break
+			}
+		}
+		if digits && !containsString(blocks, block) {
+			blocks = append(blocks, block)
+		}
+	}
+	return blocks
 }
 
 func containsString(values []string, target string) bool {
