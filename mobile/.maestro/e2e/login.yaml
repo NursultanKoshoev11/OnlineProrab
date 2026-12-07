@@ -10,10 +10,10 @@ appId: kg.com.stroy.app
     commands:
       - tapOn: "Wait"
 - extendedWaitUntil:
-    visible: "(?s).*Номер телефона.*"
+    visible: "(?s).*Мобильный номер.*"
     timeout: 60000
 - tapOn:
-    text: "(?s).*Номер телефона.*"
+    text: "(?s).*Мобильный номер.*"
 - eraseText: 20
 - inputText: ${PHONE}
 - hideKeyboard

@@ -382,7 +382,7 @@ class _ProjectInviteDialogState extends State<ProjectInviteDialog> {
             controller: phoneController,
             keyboardType: TextInputType.phone,
             decoration: const InputDecoration(
-              labelText: 'Номер телефона',
+              labelText: 'Мобильный номер',
               hintText: kyrgyzPhoneHint,
               prefixIcon: Icon(Icons.phone_outlined),
             ),

@@ -89,7 +89,7 @@ class _LoginScreenState extends State<_LoginScreen> {
                     keyboardType: TextInputType.phone,
                     enabled: !_busy && !_requested,
                     decoration: const InputDecoration(
-                      labelText: 'Мобильный номер Кыргызстана',
+                      labelText: 'Мобильный номер',
                       prefixIcon: Icon(Icons.phone_outlined),
                     ),
                   ),
