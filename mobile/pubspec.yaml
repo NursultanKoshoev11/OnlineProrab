@@ -29,6 +29,7 @@ dependencies:
   # packages must agree on one firebase-ios-sdk version.
   firebase_crashlytics: 6.0.1
   firebase_messaging: ^17.0.1
+  package_info_plus: ^10.2.2
 
 dev_dependencies:
   flutter_launcher_icons: ^0.14.4

@@ -65,7 +65,11 @@ type Config struct {
 	// built-in list of mobile blocks. The regulator allocates a new block
 	// once or twice a year, and waiting for a release would lock everyone
 	// holding a number from that block out of the app.
-	SMSExtraMobileBlocks       []string
+	SMSExtraMobileBlocks []string
+	// MinSupportedAppVersion is the oldest mobile release the API still
+	// serves, such as "1.0.8". Empty retires nothing, which is the state
+	// every release starts in.
+	MinSupportedAppVersion     string
 	StagingTestSMSPhone        string
 	StagingTestSMSCode         string
 	StagingTestPaymentPriceKGS int
@@ -218,6 +222,7 @@ func Load() (Config, error) {
 	cfg.SMSProvider = strings.ToLower(strings.TrimSpace(os.Getenv("SMS_PROVIDER")))
 	cfg.SMSDailyLimit = smsDailyLimit
 	cfg.SMSExtraMobileBlocks = parseMobileBlocks(os.Getenv("SMS_EXTRA_MOBILE_BLOCKS"))
+	cfg.MinSupportedAppVersion = strings.TrimSpace(os.Getenv("APP_MIN_SUPPORTED_VERSION"))
 	cfg.StagingTestSMSPhone = normalizePhone(os.Getenv("STAGING_TEST_SMS_PHONE"))
 	cfg.StagingTestSMSCode = strings.TrimSpace(os.Getenv("STAGING_TEST_SMS_CODE"))
 	cfg.StagingTestPaymentPriceKGS = stagingTestPaymentPriceKGS
