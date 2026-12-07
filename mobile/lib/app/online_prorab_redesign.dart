@@ -3,7 +3,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart' show kReleaseMode;
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, kReleaseMode, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:http/http.dart' as http;
@@ -20,10 +21,12 @@ import 'package:online_prorab/services/project_file_download_service.dart';
 import 'package:online_prorab/services/session_store.dart';
 import 'package:online_prorab/services/demo_mode.dart';
 import 'package:online_prorab/services/kyrgyz_phone.dart';
+import 'package:online_prorab/services/app_update_check.dart';
 import 'package:online_prorab/services/crashlytics_config.dart';
 import 'package:online_prorab/services/realtime_service.dart';
 import 'package:online_prorab/services/push_notification_service.dart';
 import 'package:open_filex/open_filex.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:online_prorab/features/reports/expense_report_pdf.dart';
 import 'package:pdf/pdf.dart';
@@ -33,6 +36,7 @@ import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:url_launcher/url_launcher.dart';
 
 part 'redesign/auth_login.dart';
+part 'redesign/update_gate.dart';
 part 'redesign/projects_screen.dart';
 part 'redesign/project_card.dart';
 part 'redesign/workspace.dart';
@@ -296,17 +300,20 @@ class _OnlineProrabRedesignAppState extends State<OnlineProrabRedesignApp> {
           showDragHandle: true,
         ),
       ),
-      home: _AuthGate(
-        apiClient: _apiClient,
-        authRepository: _authRepository,
-        projectRepository: _projectRepository,
-        costItemRepository: _costItemRepository,
-        fileRepository: _fileRepository,
-        teamRepository: _teamRepository,
-        speechToText: _speechToText,
-        realtimeService: _realtimeService,
-        pushNotificationService: _pushNotificationService,
+      home: _UpdateGate(
         offlineDemo: _offlineDemo,
+        child: _AuthGate(
+          apiClient: _apiClient,
+          authRepository: _authRepository,
+          projectRepository: _projectRepository,
+          costItemRepository: _costItemRepository,
+          fileRepository: _fileRepository,
+          teamRepository: _teamRepository,
+          speechToText: _speechToText,
+          realtimeService: _realtimeService,
+          pushNotificationService: _pushNotificationService,
+          offlineDemo: _offlineDemo,
+        ),
       ),
     );
   }

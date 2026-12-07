@@ -43,6 +43,7 @@ func registerAPIRoutes(mux *http.ServeMux) {
 		api+"/support/public-tickets",
 		withPublicSupportRateLimit(PublicSupportTickets),
 	)
+	mux.HandleFunc(api+"/app/version", AppVersion)
 	mux.HandleFunc(api+"/auth/sms/request", withSMSRequestRateLimit(RequestSMSCode))
 	mux.HandleFunc(api+"/auth/sms/verify", withSMSVerifyRateLimit(VerifySMSCode))
 	mux.HandleFunc(api+"/account/deletion/verify", withSMSVerifyRateLimit(VerifyAccountDeletionSMSCode))

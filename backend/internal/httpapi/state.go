@@ -43,6 +43,7 @@ type State struct {
 	SMSSender                    SMSSender
 	SMSDailyLimit                int
 	SMSExtraMobileBlocks         []string
+	MinSupportedAppVersion       string
 	SupportTelegramBotToken      string
 	SupportTelegramChatID        string
 	SupportTelegramURL           string
@@ -87,6 +88,7 @@ func SetState(cfg config.Config, db *database.DB, smsSender SMSSender, fileStore
 		SMSSender:                    smsSender,
 		SMSDailyLimit:                cfg.SMSDailyLimit,
 		SMSExtraMobileBlocks:         append([]string(nil), cfg.SMSExtraMobileBlocks...),
+		MinSupportedAppVersion:       cfg.MinSupportedAppVersion,
 		SupportTelegramBotToken:      cfg.SupportTelegramBotToken,
 		SupportTelegramChatID:        cfg.SupportTelegramChatID,
 		SupportTelegramURL:           cfg.SupportTelegramURL,
