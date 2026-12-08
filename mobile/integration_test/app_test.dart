@@ -14,38 +14,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:online_prorab/main.dart' as app;
 
-Future<void> waitFor(WidgetTester tester, Finder finder) async {
-  final deadline = DateTime.now().add(const Duration(seconds: 20));
-  while (finder.evaluate().isEmpty && DateTime.now().isBefore(deadline)) {
-    await tester.pump(const Duration(milliseconds: 250));
-  }
-  expect(finder, findsOneWidget);
-}
-
-/// Scrolls [finder] into view before tapping it. Flutter's own `tap` aims at
-/// the widget's centre whether or not that point is on screen.
-Future<void> tapVisible(WidgetTester tester, Finder finder) async {
-  await tester.ensureVisible(finder);
-  await tester.pumpAndSettle();
-  await tester.tap(finder);
-  await tester.pumpAndSettle();
-}
-
-Future<void> waitUntilGone(WidgetTester tester, Finder finder) async {
-  final deadline = DateTime.now().add(const Duration(seconds: 20));
-  while (finder.evaluate().isNotEmpty && DateTime.now().isBefore(deadline)) {
-    await tester.pump(const Duration(milliseconds: 250));
-  }
-  expect(finder, findsNothing);
-}
+import 'wait.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets('server connected app flow', (tester) async {
     app.main();
-    await tester.pump(const Duration(milliseconds: 500));
-    await waitFor(tester, find.text('Получить код'));
+    await waitForLoginScreen(tester);
 
     // A number nobody has used before: the trial is granted once per phone,
     // and a reused number would start the run with an expired account.
