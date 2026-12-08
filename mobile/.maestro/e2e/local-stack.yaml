@@ -15,7 +15,13 @@ appId: kg.com.stroy.app
     text: "(?s).*Мобильный номер.*"
 - eraseText: 20
 - inputText: "+996700000001"
-- hideKeyboard
+# Enter closes the keyboard; Maestro's hideKeyboard does not. It presses the
+# Android back key, and on this screen — the first one the app has — a back
+# press with the keyboard already down puts the app in the background, after
+# which the login button is looked for in whatever is on screen instead. Both
+# fields take a single line, so their keyboard action is "done" and the app
+# drops the focus on it.
+- pressKey: Enter
 - tapOn:
     text: "(?s).*Получить код.*"
 - extendedWaitUntil:
@@ -24,7 +30,7 @@ appId: kg.com.stroy.app
 - tapOn:
     text: "(?s).*Код из SMS.*"
 - inputText: "111111"
-- hideKeyboard
+- pressKey: Enter
 - tapOn:
     text: "(?s).*Войти.*"
 - extendedWaitUntil:

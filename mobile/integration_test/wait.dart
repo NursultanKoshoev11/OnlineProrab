@@ -48,6 +48,19 @@ Future<void> waitForLoginScreen(WidgetTester tester) async {
   );
 }
 
+/// Goes back, and waits until the screen being left has really gone.
+///
+/// `handlePopRoute` only asks. The screen keeps running its exit animation,
+/// and the one underneath is already in the tree, so a finder matches it while
+/// the leaving screen still covers it — and the tap that follows lands on the
+/// wrong screen. [leavingScreen] must match something only the screen being
+/// left has; its disappearance is the proof.
+Future<void> popUntilGone(WidgetTester tester, Finder leavingScreen) async {
+  await tester.binding.handlePopRoute();
+  await tester.pumpAndSettle();
+  await waitUntilGone(tester, leavingScreen);
+}
+
 /// Scrolls [finder] into view before tapping it. Flutter's own `tap` aims at
 /// the widget's centre whether or not that point is on screen.
 Future<void> tapVisible(WidgetTester tester, Finder finder) async {

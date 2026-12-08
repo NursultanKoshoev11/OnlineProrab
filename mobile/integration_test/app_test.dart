@@ -144,8 +144,7 @@ void main() {
     );
     await tester.tap(find.text('Отправить обращение'));
     await waitFor(tester, find.textContaining('Обращение сохранено'));
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
+    await popUntilGone(tester, find.text('Отправить обращение'));
     await waitFor(tester, find.text('Разделы'));
 
     // A fresh account is on the trial, and the screen has to say so from the
@@ -158,6 +157,7 @@ void main() {
     expect(find.text('Написать в поддержку'), findsOneWidget);
     expect(find.text('Тариф не загружен'), findsNothing);
     await tester.tap(find.byTooltip('Закрыть'));
+    await waitUntilGone(tester, find.text('Написать в поддержку'));
     await waitFor(tester, find.text('Разделы'));
 
     // The report hands the PDF to whatever app opens one, which is nothing a
@@ -175,12 +175,10 @@ void main() {
     await waitFor(tester, find.byType(AlertDialog));
     await tester.tap(find.text('Отмена'));
     await tester.pumpAndSettle();
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
+    await popUntilGone(tester, find.byType(FloatingActionButton));
     await waitFor(tester, find.text('Обзор объекта'));
 
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
+    await popUntilGone(tester, find.text('Обзор объекта'));
     await waitFor(tester, find.byTooltip('Добавить объект'));
 
     await tester.tap(find.text('Профиль').last);
