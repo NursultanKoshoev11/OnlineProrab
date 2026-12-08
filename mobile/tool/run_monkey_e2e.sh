@@ -53,6 +53,14 @@ for phone in "${phones[@]}"; do
   # notification shade or quick settings; close them so login sees STROY.
   adb shell cmd statusbar collapse >/dev/null 2>&1 || true
   adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null 2>&1 || true
+  # It may also have left another app on screen altogether. One round ended
+  # inside the launcher's Google search box, and the next round then signed in
+  # against whatever that box was showing: the login failed with no sign of
+  # STROY anywhere. Neither of the two lines above touches a real app, so go
+  # home first, which leaves any app the random input wandered into.
+  adb shell input keyevent KEYCODE_HOME >/dev/null 2>&1 || true
+  adb shell am force-stop com.google.android.googlequicksearchbox >/dev/null 2>&1 || true
+  sleep 2
 
   if ! timeout --signal=TERM --kill-after=30s 600s maestro test \
       -e PHONE="$phone" mobile/.maestro/e2e/login.yaml >"$prefix-login.log" 2>&1; then
@@ -61,6 +69,14 @@ for phone in "${phones[@]}"; do
     # readable even when artifact uploads or raw logs are unavailable.
     echo "::error title=Monkey round $round login log tail::$(tail -n 12 "$prefix-login.log" | tr -d '\r' | tr '\n' ' ' | cut -c1-900)"
     adb exec-out screencap -p >"$prefix-login-failure.png" 2>/dev/null || true
+    # The log Maestro writes to stdout names no step. Which command failed is
+    # only in its own debug directory, so carry that into the artifact: without
+    # it a failure here can be read from the screenshot alone.
+    latest_debug="$(ls -1dt "${HOME}"/.maestro/tests/* 2>/dev/null | head -n 1)"
+    if [[ -n "$latest_debug" ]]; then
+      cp -r "$latest_debug" "$prefix-maestro-debug" 2>/dev/null || true
+    fi
+    echo "foreground app: $(adb shell dumpsys window 2>/dev/null | grep -m1 -oE 'mCurrentFocus=[^}]*' || echo unknown)" >>"$prefix-login.log"
     problems=$((problems + 1))
     echo "::endgroup::"
     continue
@@ -86,7 +102,17 @@ for phone in "${phones[@]}"; do
   framework=$(grep -c -E "EXCEPTION CAUGHT BY" "$prefix-logcat.txt" 2>/dev/null || true)
   unhandled=${unhandled:-0}
   framework=${framework:-0}
-  echo "round=$round seed=$seed phone_index=$round crashes=$crashes anrs=$anrs unhandled_dart=$unhandled flutter_framework=$framework" | tee -a "$out/summary.txt"
+  # Where the round actually ended. Random input can walk out of STROY into
+  # another app, and from there the rest of the events test nothing at all —
+  # a round that does that still reports a clean logcat, which reads as a pass
+  # and is not one.
+  focus="$(adb shell dumpsys window 2>/dev/null | grep -m1 -oE 'mCurrentFocus=[^}]*' || true)"
+  ended_in_app=1
+  if [[ "$focus" != *"$package"* ]]; then
+    ended_in_app=0
+    echo "::warning title=Monkey round $round left STROY::random input ended in ${focus:-an unknown window}; those events tested nothing"
+  fi
+  echo "round=$round seed=$seed phone_index=$round crashes=$crashes anrs=$anrs unhandled_dart=$unhandled flutter_framework=$framework ended_in_app=$ended_in_app" | tee -a "$out/summary.txt"
   if (( crashes + anrs + unhandled + framework > 0 )); then
     problems=$((problems + 1))
     echo "::error title=Monkey round $round (seed $seed)::crashes=$crashes ANRs=$anrs unhandled Dart exceptions=$unhandled Flutter framework exceptions=$framework"
