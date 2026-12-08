@@ -179,17 +179,20 @@ func notifyProjectMembers(ctx context.Context, projectID string, userIDs map[str
 	if len(ids) == 0 {
 		return
 	}
-	rows, err := appState.DB.Pool.Query(ctx, `SELECT token, target_type FROM push_tokens WHERE user_id = ANY($1::uuid[])`, ids)
+	rows, err := appState.DB.Pool.Query(ctx, `SELECT token, target_type, platform FROM push_tokens WHERE user_id = ANY($1::uuid[])`, ids)
 	if err != nil {
 		slog.Error("push_token_lookup_failed", "project_id", projectID, "error", err)
 		return
 	}
 	defer rows.Close()
 	targets := make([]notifications.Target, 0)
+	phones := make(map[string]int, 2)
 	for rows.Next() {
 		var target notifications.Target
-		if rows.Scan(&target.ID, &target.Type) == nil {
+		var platform string
+		if rows.Scan(&target.ID, &target.Type, &platform) == nil {
 			targets = append(targets, target)
+			phones[platform]++
 		}
 	}
 	if err := rows.Err(); err != nil || len(targets) == 0 {
@@ -198,23 +201,48 @@ func notifyProjectMembers(ctx context.Context, projectID string, userIDs map[str
 	title, body := costItemPushMessage(ctx, projectID, entityID)
 	pushCtx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
-	if err := appState.PushSender.Send(pushCtx, targets, title, body, map[string]string{
+	err = appState.PushSender.Send(pushCtx, targets, title, body, map[string]string{
 		"type":         "cost_item_created",
 		"project_id":   projectID,
 		"cost_item_id": entityID,
 		"click_action": "OPEN_PROJECT_EXPENSES",
-	}); err != nil {
-		var sendErr *notifications.SendError
-		if errors.As(err, &sendErr) {
-			forgetUnregisteredPushTargets(sendErr.Unregistered)
-			if len(sendErr.Errors) == len(sendErr.Unregistered) {
-				// Only stale installations failed; every live device was reached.
-				slog.Info("push_unregistered_targets_removed", "project_id", projectID, "count", len(sendErr.Unregistered))
-				return
-			}
-		}
-		slog.Error("firebase_push_notification_failed", "project_id", projectID, "error", err)
+	})
+	if err == nil {
+		// Without this line a delivered notification left no trace at all:
+		// only failures were written, so an empty log read the same whether
+		// every phone had been reached or nothing had ever been sent. The
+		// platform counts answer the question that then follows — whether
+		// Android phones are reached, or only iPhones ever register.
+		slog.Info("push_sent",
+			"project_id", projectID,
+			"delivered", len(targets),
+			"ios", phones["ios"],
+			"android", phones["android"],
+		)
+		return
 	}
+	var sendErr *notifications.SendError
+	if errors.As(err, &sendErr) {
+		forgetUnregisteredPushTargets(sendErr.Unregistered)
+		delivered := len(targets) - len(sendErr.Errors)
+		if len(sendErr.Errors) == len(sendErr.Unregistered) {
+			// Only stale installations failed; every live device was reached.
+			slog.Info("push_unregistered_targets_removed",
+				"project_id", projectID,
+				"count", len(sendErr.Unregistered),
+				"delivered", delivered,
+			)
+			return
+		}
+		slog.Error("firebase_push_notification_failed",
+			"project_id", projectID,
+			"delivered", delivered,
+			"failed", len(sendErr.Errors),
+			"error", err,
+		)
+		return
+	}
+	slog.Error("firebase_push_notification_failed", "project_id", projectID, "error", err)
 }
 
 // forgetUnregisteredPushTargets deletes installations FCM reported as gone so
