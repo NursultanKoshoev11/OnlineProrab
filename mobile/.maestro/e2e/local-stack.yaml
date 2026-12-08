@@ -168,27 +168,37 @@ appId: kg.com.stroy.app
 - extendedWaitUntil:
     visible: "(?s).*Опишите проблему.*"
     timeout: 30000
-- tapOn:
-    text: "(?s).*Тема.*"
-- inputText: "Maestro проверка"
-- hideKeyboard
+# The description is filled first and the subject last on purpose. Maestro's
+# `hideKeyboard` presses the Android back key, and when the keyboard is already
+# down that press reaches the app and leaves the screen instead — which is what
+# used to close this screen mid-flow. The subject is a single-line field whose
+# keyboard action is "done", and the app drops the focus on it, so Enter closes
+# the keyboard without any back press.
 - tapOn:
     text: "(?s).*Описание.*"
 - inputText: "Автотест Maestro из локального стека"
-- hideKeyboard
-- scrollUntilVisible:
-    element:
-      text: "(?s).*Отправить обращение.*"
-    direction: DOWN
-    timeout: 10000
+- tapOn:
+    text: "(?s).*Тема.*"
+- inputText: "Maestro проверка"
+- pressKey: Enter
+# If the keyboard stayed up it covers the send button. The swipe starts on the
+# header text, because a drag that begins inside the multiline description
+# field scrolls that field instead of the screen.
+- runFlow:
+    when:
+      notVisible: "(?s).*Отправить обращение.*"
+    commands:
+      - swipe:
+          start: "50%, 17%"
+          end: "50%, 3%"
+- extendedWaitUntil:
+    visible: "(?s).*Отправить обращение.*"
+    timeout: 15000
 - tapOn:
     text: "(?s).*Отправить обращение.*"
 - extendedWaitUntil:
     visible: "(?s).*(отправлено в техподдержку|сохранено на сервере).*"
     timeout: 60000
-# A keyboard left open would swallow the back press instead of leaving the
-# screen, so close it first.
-- hideKeyboard
 - back
 
 - back

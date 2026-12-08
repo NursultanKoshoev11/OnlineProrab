@@ -1,31 +1,34 @@
 # Maestro flows
 
-The repository keeps four flows:
+The repository keeps three flows, all on Android:
 
 | Flow | Device | Runs in |
 | --- | --- | --- |
 | `.maestro/staging-login.yaml` | Android emulator | Mobile Maestro staging smoke (manual) |
 | `.maestro/e2e/local-stack.yaml` | Android emulator | Local stack E2E, on every pull request |
 | `.maestro/e2e/login.yaml` | Android emulator | signs in before each monkey round |
-| `.maestro/ios/launch-smoke.yaml` | iOS simulator | Mobile CI, in the staging iOS job |
 
-## iOS launch smoke
+## Starting the app on iPhone
 
-Everything above except the last flow runs on Android. iOS used to be compiled
-in CI and never started, so a crash on the first frame, a plugin that fails to
-register or a missing `Info.plist` key could only be found by a person opening
-the app — or by App Review. `tool/run_maestro_ios_smoke.sh` now boots the
-newest available iPhone simulator on the macOS runner, installs the app the job
-just built, and checks that it reaches the login screen and does not land on
-the update wall. It is deliberately a smoke test: the simulator build points at
-the staging API and the job holds no staging credentials, so it signs nobody in.
+iOS is not driven by Maestro. Its XCUITest driver needs minutes to come up on a
+GitHub macOS runner and times out more often than it reports anything, and the
+app is Flutter, so a Flutter test can assert what is on the screen directly.
 
-Run it locally on a Mac from the repository root, after
-`flutter build ios --simulator --debug --no-codesign`:
+`integration_test/ios_launch_test.dart` is run by the staging iOS job in Mobile
+CI on a booted iPhone simulator. iOS used to be compiled in CI and never
+started, so a crash on the first frame, a plugin that fails to register or a
+missing `Info.plist` key could only be found by a person opening the app — or
+by App Review. The test launches the real `main()`, waits for the login screen,
+checks the update wall is not shown, and taps the submit button so the app's
+own validation has to answer. Its API address is a closed port: the check must
+not depend on staging being up, and an app that cannot reach the server has to
+stay usable.
+
+Run it locally on a Mac with a simulator already booted:
 
 ```sh
-bash mobile/tool/run_maestro_ios_smoke.sh kg.com.stroy.app.staging \
-  mobile/build/ios/iphonesimulator/Runner.app
+flutter test integration_test/ios_launch_test.dart \
+  --dart-define=API_BASE_URL=http://127.0.0.1:9 --dart-define=OFFLINE_DEMO=false
 ```
 
 # Maestro staging smoke test

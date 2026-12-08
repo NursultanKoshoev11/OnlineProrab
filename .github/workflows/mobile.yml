@@ -387,43 +387,40 @@ jobs:
       - name: Validate bundled iOS privacy manifest
         run: python3 tool/validate_privacy_manifest.py --app-bundle build/ios/iphonesimulator/Runner.app
 
-      - name: Install pinned Maestro CLI
-        working-directory: .
-        shell: bash
+      - name: Select an iPhone simulator
+        id: simulator
         run: |
           set -euo pipefail
-          maestro_version='2.12.0'
-          maestro_sha256='a6044a84542f522f434c5dc3d609e60c7446d423f3ed1b2ae513f5c48663ec5e'
-          archive="$RUNNER_TEMP/maestro.zip"
-          curl --fail --silent --show-error --location --output "$archive" \
-            "https://github.com/mobile-dev-inc/Maestro/releases/download/cli-${maestro_version}/maestro.zip"
-          echo "$maestro_sha256  $archive" | shasum -a 256 --check --status
-          mkdir -p "$RUNNER_TEMP/maestro"
-          unzip -q "$archive" -d "$RUNNER_TEMP/maestro"
-          find "$RUNNER_TEMP/maestro" -type f -name maestro -exec chmod +x {} +
-          maestro_bin="$(find "$RUNNER_TEMP/maestro" -type f -name maestro -perm -111 -print -quit)"
-          test -n "$maestro_bin"
-          echo "$(dirname "$maestro_bin")" >> "$GITHUB_PATH"
-          "$maestro_bin" --version
+          SIMULATOR_ID="$(xcrun simctl list devices available --json | python3 -c '
+          import json
+          import sys
+          data = json.load(sys.stdin)
+          devices = [d for group in data["devices"].values() for d in group if d.get("isAvailable", True)]
+          names = [d.get("name", "") for d in devices]
+          print("Available iPhone simulators:", ", ".join(n for n in names if n.startswith("iPhone")), file=sys.stderr)
+          preferred = ("iPhone 17 Pro", "iPhone 16 Pro", "iPhone 15 Pro", "iPhone 17", "iPhone 16", "iPhone 15")
+          match = next((d for wanted in preferred for d in devices if d.get("name") == wanted), None)
+          if not match:
+              raise SystemExit("No supported iPhone simulator found")
+          print(match["udid"])
+          ')"
+          echo "udid=$SIMULATOR_ID" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$SIMULATOR_ID" || true
+          xcrun simctl bootstatus "$SIMULATOR_ID" -b
 
-      - name: Launch the app on an iOS simulator
+      - name: Start the app on an iPhone simulator
         # Compiling proves the code builds. Only running it proves the app
-        # starts on an iPhone and reaches the login screen, which until now
-        # nothing in CI checked.
-        working-directory: .
-        run: bash mobile/tool/run_maestro_ios_smoke.sh "$STROY_IOS_BUNDLE_ID" mobile/build/ios/iphonesimulator/Runner.app
-
-      - name: Upload iOS launch smoke results
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: stroy-ios-launch-smoke-${{ github.run_number }}
-          path: |
-            ${{ runner.temp }}/maestro-ios-results.xml
-            ${{ runner.temp }}/maestro-ios-cli.log
-            ${{ runner.temp }}/maestro-ios-failure.png
-          if-no-files-found: warn
-          retention-days: 7
+        # starts on an iPhone, survives an API it cannot reach and reaches a
+        # login screen that answers a tap — which until now nothing in CI did.
+        # The API address is a closed port on purpose: the check must not
+        # depend on staging being up, and failing open is the behaviour here.
+        env:
+          SIMULATOR_ID: ${{ steps.simulator.outputs.udid }}
+        run: |
+          flutter test integration_test/ios_launch_test.dart \
+            --device-id="$SIMULATOR_ID" \
+            --dart-define=API_BASE_URL=http://127.0.0.1:9 \
+            --dart-define=OFFLINE_DEMO=false
 
       - name: Package iOS simulator app
         run: ditto -c -k --sequesterRsrc --keepParent build/ios/iphonesimulator/Runner.app "$RUNNER_TEMP/stroy-staging-ios-simulator.zip"
