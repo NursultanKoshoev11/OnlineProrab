@@ -22,6 +22,15 @@ Future<void> waitFor(WidgetTester tester, Finder finder) async {
   expect(finder, findsOneWidget);
 }
 
+/// Scrolls [finder] into view before tapping it. Flutter's own `tap` aims at
+/// the widget's centre whether or not that point is on screen.
+Future<void> tapVisible(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
 Future<void> waitUntilGone(WidgetTester tester, Finder finder) async {
   final deadline = DateTime.now().add(const Duration(seconds: 20));
   while (finder.evaluate().isNotEmpty && DateTime.now().isBefore(deadline)) {
@@ -182,7 +191,9 @@ void main() {
 
     await tester.tap(find.text('Обзор'));
     await waitFor(tester, find.text('Обзор объекта'));
-    await tester.tap(find.text('Команда'));
+    // The team row is below the fold on a phone, and a tap aimed at a widget
+    // that is scrolled out of view lands on whatever is drawn there instead.
+    await tapVisible(tester, find.text('Команда'));
     await waitFor(tester, find.byType(FloatingActionButton));
     await tester.tap(find.byType(FloatingActionButton));
     await waitFor(tester, find.byType(AlertDialog));
@@ -198,7 +209,7 @@ void main() {
 
     await tester.tap(find.text('Профиль').last);
     await waitFor(tester, find.text('Выйти'));
-    await tester.tap(find.text('Выйти'));
+    await tapVisible(tester, find.text('Выйти'));
     // Signing out has to end at the login screen; a session left behind would
     // let the next person on the phone straight into someone else's objects.
     await waitFor(tester, find.text('Получить код'));
