@@ -13,6 +13,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:online_prorab/main.dart' as app;
 
+import 'wait.dart';
+
 const _screenshotPrefix = String.fromEnvironment('SCREENSHOT_PREFIX');
 
 void main() {
@@ -22,7 +24,7 @@ void main() {
     tester,
   ) async {
     app.main();
-    await tester.pumpAndSettle();
+    await waitForLoginScreen(tester);
 
     var surfaceConverted = false;
     Future<void> capture(String name) async {

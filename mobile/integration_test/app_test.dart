@@ -9,43 +9,23 @@
 // It needs the local stack from backend/e2e/docker-compose.e2e.yml. That
 // stack hands the login code back in the response, which is how a throwaway
 // account signs in with no SMS gateway behind it.
+//
+// Every tap goes through `tapVisible`, never `tester.tap`: this app answers
+// most actions with a snack bar, and a snack bar quietly eats the next tap
+// aimed at what it covers.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:online_prorab/main.dart' as app;
 
-Future<void> waitFor(WidgetTester tester, Finder finder) async {
-  final deadline = DateTime.now().add(const Duration(seconds: 20));
-  while (finder.evaluate().isEmpty && DateTime.now().isBefore(deadline)) {
-    await tester.pump(const Duration(milliseconds: 250));
-  }
-  expect(finder, findsOneWidget);
-}
-
-/// Scrolls [finder] into view before tapping it. Flutter's own `tap` aims at
-/// the widget's centre whether or not that point is on screen.
-Future<void> tapVisible(WidgetTester tester, Finder finder) async {
-  await tester.ensureVisible(finder);
-  await tester.pumpAndSettle();
-  await tester.tap(finder);
-  await tester.pumpAndSettle();
-}
-
-Future<void> waitUntilGone(WidgetTester tester, Finder finder) async {
-  final deadline = DateTime.now().add(const Duration(seconds: 20));
-  while (finder.evaluate().isNotEmpty && DateTime.now().isBefore(deadline)) {
-    await tester.pump(const Duration(milliseconds: 250));
-  }
-  expect(finder, findsNothing);
-}
+import 'wait.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets('server connected app flow', (tester) async {
     app.main();
-    await tester.pump(const Duration(milliseconds: 500));
-    await waitFor(tester, find.text('Получить код'));
+    await waitForLoginScreen(tester);
 
     // A number nobody has used before: the trial is granted once per phone,
     // and a reused number would start the run with an expired account.
@@ -54,17 +34,17 @@ void main() {
     );
     final phone = '+996700$suffix';
     await tester.enterText(find.byType(TextField).first, phone);
-    await tester.tap(find.text('Получить код'));
+    await tapVisible(tester, find.text('Получить код'));
     await waitFor(tester, find.textContaining('Код для разработки:'));
     final devText = tester
         .widget<Text>(find.textContaining('Код для разработки:'))
         .data!;
     final code = RegExp(r'\d{6}').firstMatch(devText)!.group(0)!;
     await tester.enterText(find.byType(TextField).at(1), code);
-    await tester.tap(find.text('Войти'));
+    await tapVisible(tester, find.text('Войти'));
     await waitFor(tester, find.byTooltip('Добавить объект'));
 
-    await tester.tap(find.byTooltip('Добавить объект'));
+    await tapVisible(tester, find.byTooltip('Добавить объект'));
     await waitFor(tester, find.text('Новый объект'));
     final projectName = 'UI test ${DateTime.now().millisecondsSinceEpoch}';
     final nameField = find.byWidgetPredicate(
@@ -88,18 +68,18 @@ void main() {
       matching: find.byType(InkWell),
     );
     expect(datePicker, findsOneWidget);
-    await tester.tap(datePicker);
+    await tapVisible(tester, datePicker);
     await tester.pump(const Duration(milliseconds: 500));
     final dateDialog = find.byType(Dialog);
     if (dateDialog.evaluate().isNotEmpty) {
       final dialogButtons = find.byType(TextButton);
       if (dialogButtons.evaluate().isNotEmpty) {
-        await tester.tap(dialogButtons.last);
+        await tapVisible(tester, dialogButtons.last);
       }
     }
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Создать объект'));
+    await tapVisible(tester, find.text('Создать объект'));
     await waitUntilGone(tester, find.text('Новый объект'));
     await waitFor(tester, find.text(projectName));
 
@@ -107,7 +87,7 @@ void main() {
     // being deleted, so both directions are checked.
     final editButton = find.byTooltip('Изменить объект');
     expect(editButton, findsOneWidget);
-    await tester.tap(editButton);
+    await tapVisible(tester, editButton);
     await waitFor(tester, find.text('Изменить объект'));
     await waitFor(tester, find.text('Архивировать объект'));
     await tester.scrollUntilVisible(
@@ -115,17 +95,17 @@ void main() {
       500,
       scrollable: find.byType(Scrollable).first,
     );
-    await tester.tap(find.text('Архивировать объект'));
+    await tapVisible(tester, find.text('Архивировать объект'));
     await waitFor(tester, find.text('Архивировать'));
-    await tester.tap(find.text('Архивировать'));
+    await tapVisible(tester, find.text('Архивировать'));
     await waitUntilGone(tester, find.text('Изменить объект'));
     await waitFor(tester, find.byTooltip('Добавить объект'));
 
-    await tester.tap(find.text('Архивные объекты'));
+    await tapVisible(tester, find.text('Архивные объекты'));
     await waitFor(tester, find.text(projectName));
     final archivedEditButton = find.byTooltip('Изменить объект');
     expect(archivedEditButton, findsOneWidget);
-    await tester.tap(archivedEditButton);
+    await tapVisible(tester, archivedEditButton);
     await waitFor(tester, find.text('Изменить объект'));
     await waitFor(tester, find.text('Восстановить объект'));
     await tester.scrollUntilVisible(
@@ -133,31 +113,31 @@ void main() {
       500,
       scrollable: find.byType(Scrollable).first,
     );
-    await tester.tap(find.text('Восстановить объект'));
+    await tapVisible(tester, find.text('Восстановить объект'));
     await waitUntilGone(tester, find.text('Изменить объект'));
     await waitFor(tester, find.text('Архивные объекты'));
-    await tester.tap(find.text('Архивные объекты'));
+    await tapVisible(tester, find.text('Архивные объекты'));
     await waitFor(tester, find.text(projectName));
 
-    await tester.tap(find.text(projectName));
-    await waitFor(tester, find.text('Обзор объекта'));
-    await tester.tap(find.byTooltip('Дополнительно'));
+    await tapVisible(tester, find.text(projectName));
+    await waitFor(tester, inAppBar('Обзор объекта'));
+    await tapVisible(tester, find.byTooltip('Дополнительно'));
     await waitFor(tester, find.text('Обновить'));
-    await tester.tap(find.text('Обновить'));
+    await tapVisible(tester, find.text('Обновить'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Расходы').last);
+    await tapVisible(tester, find.text('Расходы').last);
     await tester.pumpAndSettle();
-    expect(find.text('Расходы объекта'), findsAtLeastNWidgets(1));
-    await tester.tap(find.text('Отчёты').last);
+    expect(inAppBar('Расходы объекта'), findsOneWidget);
+    await tapVisible(tester, find.text('Отчёты').last);
     await tester.pumpAndSettle();
-    expect(find.text('Отчёт расходов'), findsAtLeastNWidgets(1));
-    await tester.tap(find.text('Ещё'));
-    await waitFor(tester, find.text('Разделы'));
+    expect(inAppBar('Отчёт расходов'), findsOneWidget);
+    await tapVisible(tester, find.text('Ещё'));
+    await waitFor(tester, inAppBar('Разделы объекта'));
 
     // Support is the one way out when someone is stuck, so the round trip is
     // checked: two fields, a send, and the server's own answer. The local
     // stack has no Telegram credentials, so it confirms the ticket was stored.
-    await tester.tap(find.text('Техподдержка'));
+    await tapVisible(tester, find.text('Техподдержка'));
     await waitFor(tester, find.text('Отправить обращение'));
     final supportFields = find.byType(TextField);
     expect(supportFields, findsNWidgets(2));
@@ -166,48 +146,79 @@ void main() {
       supportFields.last,
       'Тест сохранения обращения без API-ключей',
     );
-    await tester.tap(find.text('Отправить обращение'));
+    await tapVisible(tester, find.text('Отправить обращение'));
     await waitFor(tester, find.textContaining('Обращение сохранено'));
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
-    await waitFor(tester, find.text('Разделы'));
+    await popUntilGone(tester, find.text('Отправить обращение'));
+    await waitFor(tester, inAppBar('Разделы объекта'));
 
     // A fresh account is on the trial, and the screen has to say so from the
     // server's answer rather than guess. The store rules forbid pointing
     // anyone at a checkout outside the app, so support is the only action.
-    await tester.tap(find.text('Подписка и доступ'));
-    await waitFor(tester, find.text('Подписка'));
+    await tapVisible(tester, find.text('Подписка и доступ'));
+    await waitFor(tester, inAppBar('Подписка'));
     await waitFor(tester, find.text('30 дней бесплатно'));
     expect(find.textContaining('Пробный период'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Написать в поддержку'),
+      200,
+      scrollable: find.ancestor(
+        of: find.text('30 дней бесплатно'),
+        matching: find.byType(Scrollable),
+      ),
+    );
     expect(find.text('Написать в поддержку'), findsOneWidget);
     expect(find.text('Тариф не загружен'), findsNothing);
-    await tester.tap(find.byTooltip('Закрыть'));
-    await waitFor(tester, find.text('Разделы'));
+    await tapVisible(tester, find.byTooltip('Закрыть'));
+    await waitUntilGone(tester, find.text('Написать в поддержку'));
+    await waitFor(tester, inAppBar('Разделы объекта'));
+
+    // Everything below is one list, and it has been scrolled about by the taps
+    // above, so each card is scrolled to before it is used: a card far enough
+    // off screen is not merely invisible, it is not built, and no finder can
+    // reach it.
+    final sections = find.ancestor(
+      of: find.text('Подписка и доступ'),
+      matching: find.byType(Scrollable),
+    );
 
     // The report hands the PDF to whatever app opens one, which is nothing a
     // CI emulator can answer for; that the section is offered is the part
     // this test can honestly assert. Maestro checks the report screen itself.
-    expect(find.text('Отчёт расходов'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Отчёт расходов').hitTestable(),
+      200,
+      scrollable: sections,
+    );
+    expect(find.text('Отчёт расходов').hitTestable(), findsOneWidget);
 
-    await tester.tap(find.text('Обзор'));
-    await waitFor(tester, find.text('Обзор объекта'));
-    // The team row is below the fold on a phone, and a tap aimed at a widget
-    // that is scrolled out of view lands on whatever is drawn there instead.
-    await tapVisible(tester, find.text('Команда'));
-    await waitFor(tester, find.byType(FloatingActionButton));
-    await tester.tap(find.byType(FloatingActionButton));
+    // `hitTestable` picks the Команда that is on screen. The overview tab
+    // offers it too and is still built behind this one, but an IndexedStack
+    // hit-tests only the tab it shows.
+    await tester.scrollUntilVisible(
+      find.text('Команда').hitTestable(),
+      -200,
+      scrollable: sections,
+    );
+    await tapVisible(tester, find.text('Команда').hitTestable());
+    await waitFor(tester, inAppBar('Команда'));
+    // By type alone this would also match the add-object button on the project
+    // list, which is still in the tree two routes below.
+    await tapVisible(
+      tester,
+      find.widgetWithText(FloatingActionButton, 'Добавить участника'),
+    );
     await waitFor(tester, find.byType(AlertDialog));
-    await tester.tap(find.text('Отмена'));
-    await tester.pumpAndSettle();
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
-    await waitFor(tester, find.text('Обзор объекта'));
+    await tapVisible(tester, find.text('Отмена'));
+    await waitUntilGone(tester, find.byType(AlertDialog));
+    await popUntilGone(tester, inAppBar('Команда'));
+    await waitFor(tester, inAppBar('Разделы объекта'));
 
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
+    await tapVisible(tester, find.text('Обзор'));
+    await waitFor(tester, inAppBar('Обзор объекта'));
+    await popUntilGone(tester, inAppBar('Обзор объекта'));
     await waitFor(tester, find.byTooltip('Добавить объект'));
 
-    await tester.tap(find.text('Профиль').last);
+    await tapVisible(tester, find.text('Профиль').last);
     await waitFor(tester, find.text('Выйти'));
     await tapVisible(tester, find.text('Выйти'));
     // Signing out has to end at the login screen; a session left behind would

@@ -331,6 +331,10 @@ jobs:
     name: Staging iOS simulator build
     if: github.event_name != 'pull_request' || !(startsWith(github.event.pull_request.head.ref, 'codex/production-api-') && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: macos-26
+    # A simulator that never finishes booting leaves the job with nothing to
+    # time it out: the default is six hours of a macOS runner. The whole job
+    # takes about twenty minutes when the simulator behaves.
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: mobile
@@ -414,6 +418,10 @@ jobs:
         # login screen that answers a tap — which until now nothing in CI did.
         # The API address is a closed port on purpose: the check must not
         # depend on staging being up, and failing open is the behaviour here.
+        #
+        # Building and running takes about eight minutes. Beyond twenty the
+        # simulator is not coming back, and waiting longer tells us nothing.
+        timeout-minutes: 20
         env:
           SIMULATOR_ID: ${{ steps.simulator.outputs.udid }}
         run: |

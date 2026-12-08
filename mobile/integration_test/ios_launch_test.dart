@@ -8,6 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:online_prorab/main.dart' as app;
 
+import 'wait.dart';
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
@@ -15,17 +17,9 @@ void main() {
     'the app starts on an iPhone and reaches a working login screen',
     (tester) async {
       app.main();
+      await waitForLoginScreen(tester);
 
       final submit = find.text('Получить код');
-      final deadline = DateTime.now().add(const Duration(seconds: 45));
-      while (submit.evaluate().isEmpty && DateTime.now().isBefore(deadline)) {
-        await tester.pump(const Duration(milliseconds: 250));
-      }
-      expect(
-        submit,
-        findsOneWidget,
-        reason: 'the app did not reach the login screen after launch',
-      );
       expect(find.text('Мобильный номер'), findsAtLeastNWidgets(1));
 
       // The version floor is served by an API this build cannot reach, and an
