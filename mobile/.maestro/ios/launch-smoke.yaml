@@ -1,0 +1,23 @@
+appId: ${APP_ID}
+# Launch smoke test for the iOS simulator build.
+#
+# Until this flow existed, iOS was only ever compiled in CI, never run: a
+# plugin that fails to register, a missing Info.plist key or a crash in the
+# first frame would reach the App Store unnoticed, because the Maestro suite
+# runs on Android only. This flow is deliberately small — it answers "does
+# STROY start on an iPhone and reach the login screen", which is exactly what
+# compiling cannot tell us.
+#
+# ${APP_ID} is filled in by tool/run_maestro_ios_smoke.sh from the bundle id
+# the job built, so the staging and production bundles both work.
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "(?s).*Мобильный номер.*"
+    timeout: 120000
+- assertVisible: "(?s).*Получить код.*"
+# The version gate asks the API on every launch and is expected to fail open.
+# A simulator talking to staging must therefore still show the login screen,
+# never the update wall.
+- assertNotVisible: "(?s).*Нужно обновить приложение.*"

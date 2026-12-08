@@ -6,6 +6,10 @@ The API's real FirebaseSender talks to this server in the local E2E stack:
 The E2E suite inspects and resets the recording through:
   GET    /messages
   DELETE /messages
+A test can also make this server answer like FCM does for a device whose app
+was removed, so the API's cleanup of dead installations can be exercised:
+  POST   /unregistered  {"targets": ["<token or fid>", ...]}
+  DELETE /unregistered
 Nothing here is reachable outside the compose network and the loopback port.
 """
 
@@ -15,6 +19,25 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 _lock = threading.Lock()
 _messages = []
+# Targets this server answers with FCM's UNREGISTERED error, as a real phone
+# that uninstalled the app would be answered.
+_unregistered = set()
+
+# The error body FCM v1 returns for a target it no longer knows. The API reads
+# details[].errorCode, so the shape matters more than the wording.
+UNREGISTERED_BODY = {
+    "error": {
+        "code": 404,
+        "message": "Requested entity was not found.",
+        "status": "NOT_FOUND",
+        "details": [
+            {
+                "@type": "type.googleapis.com/google.firebase.fcm.v1.FcmError",
+                "errorCode": "UNREGISTERED",
+            }
+        ],
+    }
+}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -44,10 +67,29 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError:
                 self._reply(400, {"error": "invalid JSON"})
                 return
+            target = message.get("token") or message.get("fid") or ""
+            # Answering happens outside the lock so a slow client cannot hold
+            # up the other delivery threads.
             with _lock:
-                _messages.append(message)
-                name = "projects/e2e/messages/%d" % len(_messages)
+                dead = target in _unregistered
+                if not dead:
+                    _messages.append(message)
+                    name = "projects/e2e/messages/%d" % len(_messages)
+            if dead:
+                self._reply(404, UNREGISTERED_BODY)
+                return
             self._reply(200, {"name": name})
+            return
+        if self.path == "/unregistered":
+            try:
+                targets = json.loads(raw or b"{}").get("targets", [])
+            except ValueError:
+                self._reply(400, {"error": "invalid JSON"})
+                return
+            with _lock:
+                _unregistered.update(str(target) for target in targets)
+                count = len(_unregistered)
+            self._reply(200, {"unregistered": count})
             return
         self._reply(404, {"error": "not found"})
 
@@ -65,6 +107,11 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/messages":
             with _lock:
                 _messages.clear()
+            self._reply(200, {"status": "cleared"})
+            return
+        if self.path == "/unregistered":
+            with _lock:
+                _unregistered.clear()
             self._reply(200, {"status": "cleared"})
             return
         self._reply(404, {"error": "not found"})

@@ -73,6 +73,14 @@ jobs:
       - name: Verify Google Play target API requirement
         run: python3 tool/validate_android_target_sdk.py --minimum 36
 
+      - name: Verify iOS push capability
+        # Reading two files, so it runs here on every pull request rather than
+        # waiting for the macOS job: losing this setting silently stops every
+        # iPhone from receiving notifications.
+        run: |
+          python3 tool/validate_ios_push_capability.py
+          python3 -m unittest discover -s tool -p 'test_validate_ios_push_capability.py'
+
       - name: Set up Flutter
         uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
@@ -378,6 +386,44 @@ jobs:
 
       - name: Validate bundled iOS privacy manifest
         run: python3 tool/validate_privacy_manifest.py --app-bundle build/ios/iphonesimulator/Runner.app
+
+      - name: Install pinned Maestro CLI
+        working-directory: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          maestro_version='2.12.0'
+          maestro_sha256='a6044a84542f522f434c5dc3d609e60c7446d423f3ed1b2ae513f5c48663ec5e'
+          archive="$RUNNER_TEMP/maestro.zip"
+          curl --fail --silent --show-error --location --output "$archive" \
+            "https://github.com/mobile-dev-inc/Maestro/releases/download/cli-${maestro_version}/maestro.zip"
+          echo "$maestro_sha256  $archive" | shasum -a 256 --check --status
+          mkdir -p "$RUNNER_TEMP/maestro"
+          unzip -q "$archive" -d "$RUNNER_TEMP/maestro"
+          find "$RUNNER_TEMP/maestro" -type f -name maestro -exec chmod +x {} +
+          maestro_bin="$(find "$RUNNER_TEMP/maestro" -type f -name maestro -perm -111 -print -quit)"
+          test -n "$maestro_bin"
+          echo "$(dirname "$maestro_bin")" >> "$GITHUB_PATH"
+          "$maestro_bin" --version
+
+      - name: Launch the app on an iOS simulator
+        # Compiling proves the code builds. Only running it proves the app
+        # starts on an iPhone and reaches the login screen, which until now
+        # nothing in CI checked.
+        working-directory: .
+        run: bash mobile/tool/run_maestro_ios_smoke.sh "$STROY_IOS_BUNDLE_ID" mobile/build/ios/iphonesimulator/Runner.app
+
+      - name: Upload iOS launch smoke results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stroy-ios-launch-smoke-${{ github.run_number }}
+          path: |
+            ${{ runner.temp }}/maestro-ios-results.xml
+            ${{ runner.temp }}/maestro-ios-cli.log
+            ${{ runner.temp }}/maestro-ios-failure.png
+          if-no-files-found: warn
+          retention-days: 7
 
       - name: Package iOS simulator app
         run: ditto -c -k --sequesterRsrc --keepParent build/ios/iphonesimulator/Runner.app "$RUNNER_TEMP/stroy-staging-ios-simulator.zip"

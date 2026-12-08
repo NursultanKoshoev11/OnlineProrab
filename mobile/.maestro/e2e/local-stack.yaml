@@ -98,6 +98,16 @@ appId: kg.com.stroy.app
     visible: "(?s).*Maestro расход.*"
     timeout: 60000
 
+# The report has to count the expense that was just saved. Its empty state
+# would also show "Общий итог", so the check is that the empty state is gone.
+- tapOn:
+    text: "(?s).*Отчёты.*"
+- extendedWaitUntil:
+    visible: "(?s).*Отчёт расходов.*"
+    timeout: 30000
+- assertVisible: "(?s).*Общий итог.*"
+- assertNotVisible: "(?s).*Добавьте хотя бы один расход.*"
+
 - tapOn:
     text: "(?s).*Обзор.*"
 - tapOn:
@@ -140,6 +150,47 @@ appId: kg.com.stroy.app
     timeout: 30000
 - assertVisible: "(?s).*Стандартный.*"
 - back
+
+# Support is how a stuck user reaches a human, so the whole round trip is
+# checked: compose, send, and the confirmation the server's answer produces.
+# The local stack has no Telegram credentials, so it confirms the ticket was
+# stored rather than delivered; both wordings are accepted.
+- extendedWaitUntil:
+    visible: "(?s).*Разделы объекта.*"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      text: "(?s).*Связаться с поддержкой.*"
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    text: "(?s).*Связаться с поддержкой.*"
+- extendedWaitUntil:
+    visible: "(?s).*Опишите проблему.*"
+    timeout: 30000
+- tapOn:
+    text: "(?s).*Тема.*"
+- inputText: "Maestro проверка"
+- hideKeyboard
+- tapOn:
+    text: "(?s).*Описание.*"
+- inputText: "Автотест Maestro из локального стека"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      text: "(?s).*Отправить обращение.*"
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    text: "(?s).*Отправить обращение.*"
+- extendedWaitUntil:
+    visible: "(?s).*(отправлено в техподдержку|сохранено на сервере).*"
+    timeout: 60000
+# A keyboard left open would swallow the back press instead of leaving the
+# screen, so close it first.
+- hideKeyboard
+- back
+
 - back
 
 - tapOn:

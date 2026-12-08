@@ -43,6 +43,26 @@ expenses as different members, and checks that every other member (and nobody
 else) receives the push and the realtime event, including after a member is
 removed. Recorded messages: `curl http://127.0.0.1:8090/messages`.
 
+`TestPushReachesEveryDeviceOfAMember` covers the same delivery from the other
+end: the devices themselves. The released app registers a Firebase
+installation ID per device and names the platform, which the suite above never
+exercised — it posts raw tokens, a shape no current build sends. The devices
+test registers a foreman's Android phone and iPhone the way the app does
+(`+996700000009`, project `...0006`, worker `+996700000010`), and checks that
+one expense reaches both phones, that each message still carries the Android
+and APNs priority blocks a phone needs to wake promptly, that a phone whose app
+was removed is dropped instead of retried forever, and that a phone handed to a
+colleague stops notifying its previous owner.
+
+To rehearse a dead device, tell the fake FCM to answer a target the way Google
+does after an uninstall:
+
+```sh
+curl -X POST http://127.0.0.1:8090/unregistered \
+  -H 'Content-Type: application/json' -d '{"targets":["e2e-fid-bakyt-iphone"]}'
+curl -X DELETE http://127.0.0.1:8090/unregistered
+```
+
 ## O!Dengi payment tests
 
 The API is configured with clearly marked E2E-only merchant values and sends
