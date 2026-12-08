@@ -31,6 +31,14 @@ type fakeFCMMessage struct {
 		Body  string `json:"body"`
 	} `json:"notification"`
 	Data map[string]string `json:"data"`
+	// Delivery priority per platform. A phone only wakes promptly when these
+	// are set, so the device suite checks them.
+	Android *struct {
+		Priority string `json:"priority"`
+	} `json:"android"`
+	APNS *struct {
+		Headers map[string]string `json:"headers"`
+	} `json:"apns"`
 }
 
 // TestProjectNotificationsReachAllMembers covers what users expect when

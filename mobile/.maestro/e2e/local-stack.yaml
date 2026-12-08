@@ -98,6 +98,16 @@ appId: kg.com.stroy.app
     visible: "(?s).*Maestro расход.*"
     timeout: 60000
 
+# The report has to count the expense that was just saved. Its empty state
+# would also show "Общий итог", so the check is that the empty state is gone.
+- tapOn:
+    text: "(?s).*Отчёты.*"
+- extendedWaitUntil:
+    visible: "(?s).*Отчёт расходов.*"
+    timeout: 30000
+- assertVisible: "(?s).*Общий итог.*"
+- assertNotVisible: "(?s).*Добавьте хотя бы один расход.*"
+
 - tapOn:
     text: "(?s).*Обзор.*"
 - tapOn:
@@ -140,6 +150,57 @@ appId: kg.com.stroy.app
     timeout: 30000
 - assertVisible: "(?s).*Стандартный.*"
 - back
+
+# Support is how a stuck user reaches a human, so the whole round trip is
+# checked: compose, send, and the confirmation the server's answer produces.
+# The local stack has no Telegram credentials, so it confirms the ticket was
+# stored rather than delivered; both wordings are accepted.
+- extendedWaitUntil:
+    visible: "(?s).*Разделы объекта.*"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      text: "(?s).*Связаться с поддержкой.*"
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    text: "(?s).*Связаться с поддержкой.*"
+- extendedWaitUntil:
+    visible: "(?s).*Опишите проблему.*"
+    timeout: 30000
+# The description is filled first and the subject last on purpose. Maestro's
+# `hideKeyboard` presses the Android back key, and when the keyboard is already
+# down that press reaches the app and leaves the screen instead — which is what
+# used to close this screen mid-flow. The subject is a single-line field whose
+# keyboard action is "done", and the app drops the focus on it, so Enter closes
+# the keyboard without any back press.
+- tapOn:
+    text: "(?s).*Описание.*"
+- inputText: "Автотест Maestro из локального стека"
+- tapOn:
+    text: "(?s).*Тема.*"
+- inputText: "Maestro проверка"
+- pressKey: Enter
+# If the keyboard stayed up it covers the send button. The swipe starts on the
+# header text, because a drag that begins inside the multiline description
+# field scrolls that field instead of the screen.
+- runFlow:
+    when:
+      notVisible: "(?s).*Отправить обращение.*"
+    commands:
+      - swipe:
+          start: "50%, 17%"
+          end: "50%, 3%"
+- extendedWaitUntil:
+    visible: "(?s).*Отправить обращение.*"
+    timeout: 15000
+- tapOn:
+    text: "(?s).*Отправить обращение.*"
+- extendedWaitUntil:
+    visible: "(?s).*(отправлено в техподдержку|сохранено на сервере).*"
+    timeout: 60000
+- back
+
 - back
 
 - tapOn:
