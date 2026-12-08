@@ -1,3 +1,14 @@
+// The whole app against a real server: sign in with an SMS code, create a
+// project, archive it, bring it back, and walk every section a prorab uses.
+//
+// Maestro drives the same app, but it only sees what is drawn. This test
+// asserts widgets — a tooltip, the number of text fields on a screen, a
+// dialog — and it covers what Maestro does not touch at all: editing a
+// project, archiving and restoring it, and the invite dialog.
+//
+// It needs the local stack from backend/e2e/docker-compose.e2e.yml. That
+// stack hands the login code back in the response, which is how a throwaway
+// account signs in with no SMS gateway behind it.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -27,6 +38,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     await waitFor(tester, find.text('Получить код'));
 
+    // A number nobody has used before: the trial is granted once per phone,
+    // and a reused number would start the run with an expired account.
     final suffix = DateTime.now().millisecondsSinceEpoch.toString().substring(
       7,
     );
@@ -80,6 +93,9 @@ void main() {
     await tester.tap(find.text('Создать объект'));
     await waitUntilGone(tester, find.text('Новый объект'));
     await waitFor(tester, find.text(projectName));
+
+    // Archiving is how a finished object leaves the list without its data
+    // being deleted, so both directions are checked.
     final editButton = find.byTooltip('Изменить объект');
     expect(editButton, findsOneWidget);
     await tester.tap(editButton);
@@ -122,13 +138,16 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Расходы').last);
     await tester.pumpAndSettle();
-    expect(find.text('Расходы'), findsAtLeastNWidgets(1));
+    expect(find.text('Расходы объекта'), findsAtLeastNWidgets(1));
     await tester.tap(find.text('Отчёты').last);
     await tester.pumpAndSettle();
-    expect(find.text('Отчёты'), findsAtLeastNWidgets(1));
+    expect(find.text('Отчёт расходов'), findsAtLeastNWidgets(1));
     await tester.tap(find.text('Ещё'));
     await waitFor(tester, find.text('Разделы'));
 
+    // Support is the one way out when someone is stuck, so the round trip is
+    // checked: two fields, a send, and the server's own answer. The local
+    // stack has no Telegram credentials, so it confirms the ticket was stored.
     await tester.tap(find.text('Техподдержка'));
     await waitFor(tester, find.text('Отправить обращение'));
     final supportFields = find.byType(TextField);
@@ -144,38 +163,46 @@ void main() {
     await tester.pumpAndSettle();
     await waitFor(tester, find.text('Разделы'));
 
+    // A fresh account is on the trial, and the screen has to say so from the
+    // server's answer rather than guess. The store rules forbid pointing
+    // anyone at a checkout outside the app, so support is the only action.
+    await tester.tap(find.text('Подписка и доступ'));
+    await waitFor(tester, find.text('Подписка'));
+    await waitFor(tester, find.text('30 дней бесплатно'));
+    expect(find.textContaining('Пробный период'), findsOneWidget);
+    expect(find.text('Написать в поддержку'), findsOneWidget);
+    expect(find.text('Тариф не загружен'), findsNothing);
+    await tester.tap(find.byTooltip('Закрыть'));
+    await waitFor(tester, find.text('Разделы'));
+
+    // The report hands the PDF to whatever app opens one, which is nothing a
+    // CI emulator can answer for; that the section is offered is the part
+    // this test can honestly assert. Maestro checks the report screen itself.
+    expect(find.text('Отчёт расходов'), findsOneWidget);
+
+    await tester.tap(find.text('Обзор'));
+    await waitFor(tester, find.text('Обзор объекта'));
     await tester.tap(find.text('Команда'));
     await waitFor(tester, find.byType(FloatingActionButton));
     await tester.tap(find.byType(FloatingActionButton));
     await waitFor(tester, find.byType(AlertDialog));
     await tester.tap(find.text('Отмена'));
+    await tester.pumpAndSettle();
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    await waitFor(tester, find.text('Разделы'));
+    await waitFor(tester, find.text('Обзор объекта'));
 
-    await tester.tap(find.text('Подписка и доступ'));
-    await waitFor(tester, find.text('Подписка'));
-    await tester.tap(find.text('Free'));
-    await tester.tap(find.text('Team'));
-    await tester.tap(find.text('Optima Bank'));
-    final subscriptionLists = find.byType(ListView);
-    await tester.drag(subscriptionLists.last, const Offset(0, -700));
-    await tester.pumpAndSettle();
-    await waitFor(tester, find.text('Показать QR-код'));
-    await tester.tap(find.text('Показать QR-код'));
-    await waitFor(tester, find.text('QR-код готов'));
-    await tester.tap(find.byTooltip('Закрыть'));
-    await waitFor(tester, find.text('Разделы'));
-    await tester.tap(find.text('Отчёт расходов'));
-    await waitFor(tester, find.text('Отчёты'));
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
+    await waitFor(tester, find.byTooltip('Добавить объект'));
 
     await tester.tap(find.text('Профиль').last);
     await waitFor(tester, find.text('Выйти'));
     await tester.tap(find.text('Выйти'));
+    // Signing out has to end at the login screen; a session left behind would
+    // let the next person on the phone straight into someone else's objects.
+    await waitFor(tester, find.text('Получить код'));
+    expect(tester.takeException(), isNull);
 
     // Unmount the app so long-lived realtime streams are closed before tearDownAll.
     runApp(const SizedBox.shrink());
