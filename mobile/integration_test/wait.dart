@@ -62,6 +62,18 @@ Future<void> popUntilGone(WidgetTester tester, Finder leavingScreen) async {
   await waitUntilGone(tester, leavingScreen);
 }
 
+/// Matches [text] in the app bar — the one place a screen names itself that
+/// neither scrolls out of the list nor belongs to a tab nobody is looking at.
+///
+/// Both matter here. The workspace keeps all four tabs built inside an
+/// `IndexedStack`, which hides the other three with an opacity of zero rather
+/// than taking them out of the tree, so a plain text finder happily matches a
+/// tab that is not on screen. And the headings inside those tabs live in a
+/// `ListView`, which unmounts what has scrolled far enough away, so a heading
+/// that was there a moment ago stops existing once a tap scrolls past it.
+Finder inAppBar(String text) =>
+    find.descendant(of: find.byType(AppBar), matching: find.text(text));
+
 /// Takes away any snack bar that is still on screen.
 ///
 /// A snack bar lives in the overlay, above everything the screen draws, and it

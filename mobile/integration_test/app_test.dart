@@ -120,19 +120,19 @@ void main() {
     await waitFor(tester, find.text(projectName));
 
     await tapVisible(tester, find.text(projectName));
-    await waitFor(tester, find.text('Обзор объекта'));
+    await waitFor(tester, inAppBar('Обзор объекта'));
     await tapVisible(tester, find.byTooltip('Дополнительно'));
     await waitFor(tester, find.text('Обновить'));
     await tapVisible(tester, find.text('Обновить'));
     await tester.pumpAndSettle();
     await tapVisible(tester, find.text('Расходы').last);
     await tester.pumpAndSettle();
-    expect(find.text('Расходы объекта'), findsAtLeastNWidgets(1));
+    expect(inAppBar('Расходы объекта'), findsOneWidget);
     await tapVisible(tester, find.text('Отчёты').last);
     await tester.pumpAndSettle();
-    expect(find.text('Отчёт расходов'), findsAtLeastNWidgets(1));
+    expect(inAppBar('Отчёт расходов'), findsOneWidget);
     await tapVisible(tester, find.text('Ещё'));
-    await waitFor(tester, find.text('Разделы'));
+    await waitFor(tester, inAppBar('Разделы объекта'));
 
     // Support is the one way out when someone is stuck, so the round trip is
     // checked: two fields, a send, and the server's own answer. The local
@@ -149,38 +149,73 @@ void main() {
     await tapVisible(tester, find.text('Отправить обращение'));
     await waitFor(tester, find.textContaining('Обращение сохранено'));
     await popUntilGone(tester, find.text('Отправить обращение'));
-    await waitFor(tester, find.text('Разделы'));
+    await waitFor(tester, inAppBar('Разделы объекта'));
 
     // A fresh account is on the trial, and the screen has to say so from the
     // server's answer rather than guess. The store rules forbid pointing
     // anyone at a checkout outside the app, so support is the only action.
     await tapVisible(tester, find.text('Подписка и доступ'));
-    await waitFor(tester, find.text('Подписка'));
+    await waitFor(tester, inAppBar('Подписка'));
     await waitFor(tester, find.text('30 дней бесплатно'));
     expect(find.textContaining('Пробный период'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Написать в поддержку'),
+      200,
+      scrollable: find.ancestor(
+        of: find.text('30 дней бесплатно'),
+        matching: find.byType(Scrollable),
+      ),
+    );
     expect(find.text('Написать в поддержку'), findsOneWidget);
     expect(find.text('Тариф не загружен'), findsNothing);
     await tapVisible(tester, find.byTooltip('Закрыть'));
     await waitUntilGone(tester, find.text('Написать в поддержку'));
-    await waitFor(tester, find.text('Разделы'));
+    await waitFor(tester, inAppBar('Разделы объекта'));
+
+    // Everything below is one list, and it has been scrolled about by the taps
+    // above, so each card is scrolled to before it is used: a card far enough
+    // off screen is not merely invisible, it is not built, and no finder can
+    // reach it.
+    final sections = find.ancestor(
+      of: find.text('Подписка и доступ'),
+      matching: find.byType(Scrollable),
+    );
 
     // The report hands the PDF to whatever app opens one, which is nothing a
     // CI emulator can answer for; that the section is offered is the part
     // this test can honestly assert. Maestro checks the report screen itself.
-    expect(find.text('Отчёт расходов'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Отчёт расходов').hitTestable(),
+      200,
+      scrollable: sections,
+    );
+    expect(find.text('Отчёт расходов').hitTestable(), findsOneWidget);
 
-    await tapVisible(tester, find.text('Обзор'));
-    await waitFor(tester, find.text('Обзор объекта'));
-    await tapVisible(tester, find.text('Команда'));
-    await waitFor(tester, find.byType(FloatingActionButton));
-    await tapVisible(tester, find.byType(FloatingActionButton));
+    // `hitTestable` picks the Команда that is on screen. The overview tab
+    // offers it too and is still built behind this one, but an IndexedStack
+    // hit-tests only the tab it shows.
+    await tester.scrollUntilVisible(
+      find.text('Команда').hitTestable(),
+      -200,
+      scrollable: sections,
+    );
+    await tapVisible(tester, find.text('Команда').hitTestable());
+    await waitFor(tester, inAppBar('Команда'));
+    // By type alone this would also match the add-object button on the project
+    // list, which is still in the tree two routes below.
+    await tapVisible(
+      tester,
+      find.widgetWithText(FloatingActionButton, 'Добавить участника'),
+    );
     await waitFor(tester, find.byType(AlertDialog));
     await tapVisible(tester, find.text('Отмена'));
-    await tester.pumpAndSettle();
-    await popUntilGone(tester, find.byType(FloatingActionButton));
-    await waitFor(tester, find.text('Обзор объекта'));
+    await waitUntilGone(tester, find.byType(AlertDialog));
+    await popUntilGone(tester, inAppBar('Команда'));
+    await waitFor(tester, inAppBar('Разделы объекта'));
 
-    await popUntilGone(tester, find.text('Обзор объекта'));
+    await tapVisible(tester, find.text('Обзор'));
+    await waitFor(tester, inAppBar('Обзор объекта'));
+    await popUntilGone(tester, inAppBar('Обзор объекта'));
     await waitFor(tester, find.byTooltip('Добавить объект'));
 
     await tapVisible(tester, find.text('Профиль').last);
