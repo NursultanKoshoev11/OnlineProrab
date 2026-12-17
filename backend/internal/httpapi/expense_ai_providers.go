@@ -8,6 +8,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -140,25 +142,48 @@ func callExpenseAIProvider(ctx context.Context, provider expenseAIProviderConfig
 	if err != nil {
 		return expenseAIModelResponse{}, err
 	}
+	var result expenseAIModelResponse
 	if provider.kind == "gemini" {
-		return callGeminiExpenseAI(ctx, provider, prompt)
+		result, err = callGeminiExpenseAI(ctx, provider, prompt)
+	} else {
+		result, err = callOpenAICompatibleExpenseAI(ctx, provider, prompt)
 	}
-	return callOpenAICompatibleExpenseAI(ctx, provider, prompt)
+	if err != nil {
+		return expenseAIModelResponse{}, err
+	}
+	return restoreExpenseIDs(result, items), nil
+}
+
+func restoreExpenseIDs(result expenseAIModelResponse, items []CostItemDTO) expenseAIModelResponse {
+	ids := make([]string, 0, len(result.SelectedIDs))
+	for _, id := range result.SelectedIDs {
+		n, err := strconv.Atoi(id)
+		if err == nil && n >= 1 && n <= len(items) {
+			ids = append(ids, items[n-1].ID)
+		}
+	}
+	result.SelectedIDs = ids
+	return result
+}
+
+var expenseContact = regexp.MustCompile(`(?i)[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}|\+?[0-9]([ ()\-]*[0-9]){8,15}`)
+
+func redactExpenseContact(s string) string {
+	return expenseContact.ReplaceAllString(s, "[скрыто]")
 }
 
 func compactExpenseAIModelItems(items []CostItemDTO) []expenseAIModelItem {
 	modelItems := make([]expenseAIModelItem, 0, len(items))
 	totalBytes := 2
 	for _, item := range items {
+		// The provider classifies text. IDs are local to this chunk, while
+		// dates, financial values and actual database IDs stay on the server.
 		candidate := expenseAIModelItem{
-			ID:          item.ID,
-			Title:       trimExpenseAIText(item.Title, 160),
-			Description: trimExpenseAIText(item.Description, 240),
-			Category:    trimExpenseAIText(item.Category, 100),
-			Amount:      item.Amount,
-			Currency:    item.Currency,
-			Vendor:      trimExpenseAIText(item.Vendor, 120),
-			SpentAt:     item.SpentAt,
+			ID:          strconv.Itoa(len(modelItems) + 1),
+			Title:       trimExpenseAIText(redactExpenseContact(item.Title), 160),
+			Description: trimExpenseAIText(redactExpenseContact(item.Description), 240),
+			Category:    trimExpenseAIText(redactExpenseContact(item.Category), 100),
+			Vendor:      trimExpenseAIText(redactExpenseContact(item.Vendor), 120),
 		}
 		encoded, err := json.Marshal(candidate)
 		if err != nil {
@@ -198,7 +223,7 @@ func buildExpenseAIPrompt(query string, items []CostItemDTO) (string, error) {
 Используй только существующие id из списка. Если совпадений нет, верни пустой массив. Не придумывай id и суммы.
 
 Расходы:
-%s`, query, records), nil
+%s`, redactExpenseContact(query), records), nil
 }
 
 func callGeminiExpenseAI(ctx context.Context, provider expenseAIProviderConfig, prompt string) (expenseAIModelResponse, error) {

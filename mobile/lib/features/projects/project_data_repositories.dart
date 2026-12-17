@@ -264,6 +264,7 @@ class CostItemRepository {
   }
 
   Future<RemoteExpenseAiResult> searchWithAI({
+    required bool allowExternalAI,
     required String projectId,
     required String query,
     String? searchQuery,
@@ -271,6 +272,7 @@ class CostItemRepository {
     String? toDate,
   }) async {
     final data = await _apiClient.searchExpensesWithAI(
+      allowExternalAI: allowExternalAI,
       projectId: projectId,
       query: query,
       searchQuery: searchQuery,

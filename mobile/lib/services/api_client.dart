@@ -16,6 +16,8 @@ class ApiClient {
 
   final http.Client _httpClient;
   final Duration _timeout;
+  // Three minutes for the body, one minute for storage and response margin.
+  static const _uploadTimeout = Duration(minutes: 4, seconds: 20);
 
   /// First pause between retries of the two session requests that must not be
   /// lost: the bootstrap exchange and the token refresh. Tests pass
@@ -203,11 +205,11 @@ class ApiClient {
           filename: fileName,
         ),
       );
-      final streamed = await _httpClient.send(request).timeout(_timeout);
+      final streamed = await _httpClient.send(request);
       return http.Response.fromStream(streamed);
     }
 
-    final response = await _send(sendUpload);
+    final response = await _send(sendUpload, timeout: _uploadTimeout);
     return _decodeObject(response);
   }
 
@@ -244,6 +246,7 @@ class ApiClient {
   }
 
   Future<Map<String, dynamic>> searchExpensesWithAI({
+    bool allowExternalAI = false,
     required String projectId,
     required String query,
     String? searchQuery,
@@ -257,6 +260,7 @@ class ApiClient {
         body: jsonEncode({
           'project_id': projectId,
           'query': query,
+          'allow_external_ai': allowExternalAI,
           'search_query': ?searchQuery,
           if (fromDate != null && toDate != null) ...{
             'from_date': fromDate,
@@ -431,11 +435,11 @@ class ApiClient {
       request.files.add(
         await http.MultipartFile.fromPath('file', filePath, filename: fileName),
       );
-      final streamed = await _httpClient.send(request).timeout(_timeout);
+      final streamed = await _httpClient.send(request);
       return http.Response.fromStream(streamed);
     }
 
-    final response = await _send(sendUpload);
+    final response = await _send(sendUpload, timeout: _uploadTimeout);
     return _decodeObject(response);
   }
 

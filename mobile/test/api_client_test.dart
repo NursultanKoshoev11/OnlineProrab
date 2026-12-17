@@ -62,6 +62,29 @@ void main() {
     },
   );
 
+  test(
+    'search defaults to private processing and forwards explicit consent',
+    () async {
+      for (final allowed in [false, true]) {
+        final client = ApiClient(
+          httpClient: MockClient((request) async {
+            expect(jsonDecode(request.body)['allow_external_ai'], allowed);
+            return http.Response('{}', 200);
+          }),
+        );
+        if (allowed) {
+          await client.searchExpensesWithAI(
+            projectId: '1',
+            query: 'cement',
+            allowExternalAI: true,
+          );
+        } else {
+          await client.searchExpensesWithAI(projectId: '1', query: 'cement');
+        }
+      }
+    },
+  );
+
   test('AI expense search sends parsed date bounds and search terms', () async {
     final client = ApiClient(
       httpClient: MockClient((request) async {

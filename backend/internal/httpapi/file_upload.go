@@ -53,6 +53,11 @@ func readUploadBody(w http.ResponseWriter, r *http.Request, maxBytes int64) bool
 	// Reading the body may legitimately take minutes, so lift the server-wide
 	// read deadline for this request only.
 	controller := http.NewResponseController(w)
+	// The server write deadline starts when headers arrive. Keep it bounded,
+	// but cover the body, object-store operation and final response together.
+	if err := controller.SetWriteDeadline(time.Now().Add(uploadBodyTimeout + uploadWorkTimeout + 10*time.Second)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		slog.Warn("upload_write_deadline_not_set", "request_id", requestIDFromContext(r.Context()), "error", err)
+	}
 	if err := controller.SetReadDeadline(time.Now().Add(uploadBodyTimeout)); err != nil && !errors.Is(err, http.ErrNotSupported) {
 		slog.Warn("upload_read_deadline_not_set", "request_id", requestIDFromContext(r.Context()), "error", err)
 	}
