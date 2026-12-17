@@ -201,6 +201,13 @@ func ApplyPendingGrants(ctx context.Context, db DBTX, phone, userID string) erro
 	return nil
 }
 
+// EffectiveStatusSQL is shared by read-only reports. A stored status can lag
+// the actual expiry until the next authenticated request. Alias the row as s.
+const EffectiveStatusSQL = `CASE
+    WHEN s.status='trialing' AND s.trial_ends_at <= now() THEN 'expired'
+    WHEN s.status='active' AND s.current_period_end <= now() THEN 'expired'
+    ELSE s.status END`
+
 func LoadStatus(ctx context.Context, db DBTX, phone string) (AccessStatus, error) {
 	phone = NormalizePhone(phone)
 	if err := ValidatePhone(phone); err != nil {
@@ -219,8 +226,8 @@ func LoadStatus(ctx context.Context, db DBTX, phone string) (AccessStatus, error
 		status.UserExists = true
 		var currentEnd *time.Time
 		if err := db.QueryRow(ctx, `
-			SELECT plan_code, status, current_period_end
-			FROM account_subscriptions
+			SELECT plan_code, `+EffectiveStatusSQL+`, current_period_end
+			FROM account_subscriptions s
 			WHERE user_id = $1
 		`, userID).Scan(&status.PlanCode, &status.Status, &currentEnd); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return AccessStatus{}, fmt.Errorf("load account subscription: %w", err)
@@ -254,14 +261,14 @@ func listUsers(ctx context.Context, db DBTX, limit int, onlyWithAccess bool) ([]
 		SELECT u.phone,
 		       COALESCE(NULLIF(u.name, ''), ''),
 		       COALESCE(s.plan_code, ''),
-		       COALESCE(s.status, ''),
+		       COALESCE(` + EffectiveStatusSQL + `, ''),
 		       s.current_period_end
 		FROM users u
 		LEFT JOIN account_subscriptions s ON s.user_id = u.id
 		WHERE u.phone ~ '^\+996[0-9]{9}$'`
 	if onlyWithAccess {
 		query += `
-			AND (s.status IN ('trialing', 'active') OR EXISTS (
+			AND ((` + EffectiveStatusSQL + `) IN ('trialing', 'active') OR EXISTS (
 				SELECT 1 FROM subscription_grants g
 				WHERE g.phone = u.phone AND g.status = 'pending'
 			))`

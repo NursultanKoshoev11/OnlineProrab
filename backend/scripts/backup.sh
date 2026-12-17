@@ -227,10 +227,14 @@ if [ -n "$BACKUP_SUCCESS_MARKER" ]; then
   if [ "$marker_dir" != "$BACKUP_SUCCESS_MARKER" ] && [ ! -d "$marker_dir" ]; then
     mkdir -p "$marker_dir" || echo "could not create $marker_dir for the backup marker" >&2
   fi
-  if printf '%s\n' "$backup_reference" > "$BACKUP_SUCCESS_MARKER"; then
-    chmod 0644 "$BACKUP_SUCCESS_MARKER" || true
+  # Publish only the timestamp. Keep storage identifiers out of the container.
+  if date -u '+%Y-%m-%dT%H:%M:%SZ' > "$BACKUP_SUCCESS_MARKER.tmp" &&
+     chmod 0644 "$BACKUP_SUCCESS_MARKER.tmp" &&
+     mv -f "$BACKUP_SUCCESS_MARKER.tmp" "$BACKUP_SUCCESS_MARKER"; then
+    :
   else
     echo "could not write the backup success marker $BACKUP_SUCCESS_MARKER" >&2
+    exit 1
   fi
 fi
 

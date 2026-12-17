@@ -178,6 +178,27 @@ func TestDockerProbeListIsSortedAndStripsSlashes(t *testing.T) {
 	}
 }
 
+func TestContainerSnapshot(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "containers.json")
+	probe := DockerProbe{SnapshotPath: path, Expect: []string{"api"}}
+	if probe.Probe(context.Background()).OK {
+		t.Fatal("missing snapshot accepted")
+	}
+	if err := os.WriteFile(path, []byte(`[{"Names":["api"],"State":"running","Status":"healthy"}]`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if result := probe.Probe(context.Background()); !result.OK {
+		t.Fatal(result)
+	}
+	old := time.Now().Add(-3 * time.Minute)
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if probe.Probe(context.Background()).OK {
+		t.Fatal("stale snapshot accepted")
+	}
+}
+
 func TestDockerProbeReportsADeadSocket(t *testing.T) {
 	probe := DockerProbe{SocketPath: filepath.Join(t.TempDir(), "docker.sock"), Expect: []string{"stroy-api"}}
 	res := probe.Probe(context.Background())

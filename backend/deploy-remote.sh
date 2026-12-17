@@ -475,7 +475,7 @@ fi
 new_compose="$release_dir/backend/docker-compose.prod.yml"
 compose "stroy-api:$deploy_sha" "$new_compose" config --quiet
 
-# The new API applies schema migrations on startup and an image rollback does
+# The migration job runs before replacing the API and an image rollback does
 # not undo them, so take a fresh encrypted backup before the release can touch
 # the database. The systemd unit runs under the dedicated backup identity; the
 # deploy user only needs a sudoers rule for exactly this command (see
@@ -497,6 +497,15 @@ if [[ "$backup_result" != "success" || "$backup_condition" != "yes" ]]; then
   echo "pre-deployment backup did not complete (result=$backup_result condition=$backup_condition); refusing to deploy" >&2
   exit 1
 fi
+
+# Keep the old API running until the schema job succeeds.
+compose_bounded 120 "stroy-api:$deploy_sha" "$new_compose" run --rm --no-deps -T migrate
+# Verify the actual container credentials and TLS before removing the old API.
+# Run only the database check, never a second Telegram reader or HTTP server.
+for service in api watchdog access-bot; do
+  compose_bounded 45 "stroy-api:$deploy_sha" "$new_compose" run --rm --no-deps -T \
+    --entrypoint /app/api "$service" check-role "stroy_${service//-/_}"
+done
 
 deployment_started=1
 deployment_committed=0
@@ -538,9 +547,6 @@ echo "API release $deploy_sha is healthy and active."
 # the API is committed and on purpose cannot fail the deployment: a monitoring
 # container that will not start is worth a line in the log, never a rollback of
 # a healthy API.  No --wait either, because it has no health check to wait for.
-if docker_group_id="$(getent group docker | cut -d: -f3)" && [[ -n "$docker_group_id" ]]; then
-  export DOCKER_GROUP_ID="$docker_group_id"
-fi
 if compose_bounded 120 "stroy-api:$deploy_sha" "$new_compose" \
   up --detach --no-build --pull never --force-recreate watchdog; then
   echo "Watchdog is running the new release."

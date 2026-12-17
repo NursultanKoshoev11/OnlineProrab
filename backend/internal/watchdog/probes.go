@@ -231,10 +231,10 @@ func (p BackupProbe) Probe(context.Context) Status {
 	return Status{Name: p.Name(), OK: true, Detail: detail}
 }
 
-// DockerProbe reports on the containers that make up the stack. It talks to
-// the Docker socket directly over HTTP rather than pulling in the Docker SDK,
-// which would add a large dependency for two fields.
+// DockerProbe reads a sanitized snapshot produced on the production host.
+// Direct daemon access is only used for standalone development.
 type DockerProbe struct {
+	SnapshotPath string
 	// SocketPath defaults to /var/run/docker.sock.
 	SocketPath string
 	// Expect names the containers that must be running. A container that is
@@ -324,6 +324,25 @@ type ContainerInfo struct {
 }
 
 func (p DockerProbe) list(ctx context.Context) ([]dockerContainer, error) {
+	if p.SnapshotPath != "" {
+		f, err := os.Open(p.SnapshotPath)
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = f.Close() }()
+		info, err := f.Stat()
+		if err != nil {
+			return nil, err
+		}
+		if age := time.Since(info.ModTime()); age > 2*time.Minute || age < -time.Minute {
+			return nil, fmt.Errorf("устаревшие данные о контейнерах, проверьте таймер на сервере")
+		}
+		var containers []dockerContainer
+		if err := json.NewDecoder(f).Decode(&containers); err != nil {
+			return nil, err
+		}
+		return containers, nil
+	}
 	client := p.Client
 	if client == nil {
 		socket := p.SocketPath

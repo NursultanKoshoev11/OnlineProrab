@@ -1,4 +1,20 @@
 services:
+  migrate:
+    profiles: ["deployment"]
+    image: ${API_IMAGE:?API_IMAGE is required}
+    pull_policy: never
+    command: ["migrate"]
+    networks: [production_proxy]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Deployment database URL is required}
+    volumes:
+      - /etc/onlineprorab/postgres-ca.crt:/etc/onlineprorab/postgres-ca.crt:ro
+    healthcheck:
+      disable: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
   api:
     image: ${API_IMAGE:?API_IMAGE is required}
     pull_policy: never
@@ -8,7 +24,7 @@ services:
     environment:
       APP_ENV: production
       HTTP_ADDR: :8080
-      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+      DATABASE_URL: ${API_DATABASE_URL:?API_DATABASE_URL is required}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
       ACCESS_TOKEN_TTL_MINUTES: ${ACCESS_TOKEN_TTL_MINUTES:-15}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:?CORS_ALLOWED_ORIGINS is required}
@@ -114,7 +130,7 @@ services:
       APP_ENV: production
       # Read-only access to the same database the API uses, with a pool of
       # two connections so the report can never crowd out real traffic.
-      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+      DATABASE_URL: ${WATCHDOG_DATABASE_URL:?WATCHDOG_DATABASE_URL is required}
       # Falls back to the support bot and chat, which already exist on this
       # host, unless a separate alert bot is configured.
       ALERT_TELEGRAM_BOT_TOKEN: ${ALERT_TELEGRAM_BOT_TOKEN:-}
@@ -133,19 +149,16 @@ services:
       WATCHDOG_PUBLIC_API_URL: ${WATCHDOG_PUBLIC_API_URL:-https://api.stroy.com.kg/health}
       WATCHDOG_WEBSITE_URL: ${WATCHDOG_WEBSITE_URL:-https://stroy.com.kg/}
       WATCHDOG_CONTAINERS: ${WATCHDOG_CONTAINERS:-stroy-api,stroy-postgres,stroy-caddy,stroy-website,stroy-obank-billing,stroy-access-bot}
-      WATCHDOG_DISK_PATH: /host-root
+      WATCHDOG_DISK_PATH: /host-metrics
+      WATCHDOG_CONTAINER_SNAPSHOT: /host-metrics/containers.json
       WATCHDOG_DISK_MAX_PERCENT: ${WATCHDOG_DISK_MAX_PERCENT:-85}
       WATCHDOG_MEMORY_MIN_PERCENT: ${WATCHDOG_MEMORY_MIN_PERCENT:-10}
       WATCHDOG_BACKUP_MARKER: ${WATCHDOG_BACKUP_MARKER:-/host-backup/last-success}
       WATCHDOG_BACKUP_MAX_AGE: ${WATCHDOG_BACKUP_MAX_AGE:-8h}
       TZ: ${WATCHDOG_TZ:-Asia/Bishkek}
     volumes:
-      # Read-only, and only to ask which containers are up. The daemon
-      # socket is powerful, so nothing else in this container needs it.
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-      # Any path on the root filesystem answers "how full is the disk"; a
-      # log directory is the least interesting one to expose.
-      - /var/log:/host-root:ro
+      # Only sanitized container health, on the same filesystem as the host root.
+      - /var/lib/onlineprorab-monitor:/host-metrics:ro
       # Where the backup script leaves its success marker.
       - /var/lib/onlineprorab-backup:/host-backup:ro
       # The database connection verifies the server certificate, so the
@@ -155,10 +168,6 @@ services:
     # serves. Left in place it would mark this container unhealthy forever.
     healthcheck:
       disable: true
-    # The socket is owned by root:docker, and this image runs as a normal
-    # user, so the container needs the host's docker group.
-    group_add:
-      - "${DOCKER_GROUP_ID:-986}"
     read_only: true
     tmpfs:
       - /tmp:size=8m,mode=1777
@@ -188,7 +197,7 @@ services:
       - production_proxy
     environment:
       APP_ENV: production
-      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL is required}
+      DATABASE_URL: ${ACCESS_BOT_DATABASE_URL:?ACCESS_BOT_DATABASE_URL is required}
       # No JWT secret and no S3 credentials here on purpose: this process
       # only talks to Telegram and the database.
       # Not marked required here: `compose config` has to render without the

@@ -43,9 +43,7 @@ func main() {
 	db := bootstrap.OpenDatabase(rootCtx, config.Config{DatabaseURL: databaseURL})
 	defer db.Close()
 
-	// Migrations are the API's job: it owns the schema and applies them on
-	// every release. Two processes racing for the same ledger during a
-	// deployment is a worse problem than a bot that waits for the schema.
+	// The deployment job applies migrations. The bot has no DDL privileges.
 
 	bot, err := accessbot.New(db, accessbot.Config{
 		Token:           os.Getenv("SUPPORT_TELEGRAM_BOT_TOKEN"),

@@ -14,7 +14,7 @@ import (
 //
 // Telegram serves a bot token's updates to a single reader, and that reader is
 // this bot. So the commands about the stack are answered here too: the bot
-// forwards them to the watchdog, which lives next to the Docker socket and the
+// forwards them to the watchdog, which reads a host status snapshot and runs
 // probes, and relays the answer. One bot, one chat, everything in it.
 type WatchdogConfig struct {
 	// ReportURL is the watchdog's endpoint, e.g.

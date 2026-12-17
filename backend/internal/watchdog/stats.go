@@ -80,11 +80,13 @@ func CollectStats(ctx context.Context, db Queryer) Stats {
 		 WHERE created_by IS NOT NULL AND created_at >= now() - interval '7 days'`, &s.ActiveWeek)
 
 	scalar("платные подписки",
-		`SELECT count(*) FROM account_subscriptions WHERE status = 'active'`, &s.SubsPaid)
+		`SELECT count(*) FROM account_subscriptions WHERE status = 'active' AND (current_period_end IS NULL OR current_period_end > now())`, &s.SubsPaid)
 	scalar("пробные подписки",
-		`SELECT count(*) FROM account_subscriptions WHERE status = 'trialing'`, &s.SubsTrial)
+		`SELECT count(*) FROM account_subscriptions WHERE status = 'trialing' AND trial_ends_at > now()`, &s.SubsTrial)
 	scalar("истёкшие подписки",
-		`SELECT count(*) FROM account_subscriptions WHERE status IN ('expired', 'canceled', 'past_due')`,
+		`SELECT count(*) FROM account_subscriptions WHERE status IN ('expired', 'canceled', 'past_due')
+            OR (status='trialing' AND trial_ends_at <= now())
+            OR (status='active' AND current_period_end <= now())`,
 		&s.SubsExpired)
 
 	scalar("обращения за неделю",

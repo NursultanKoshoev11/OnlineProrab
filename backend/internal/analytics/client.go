@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/NursultanKoshoev11/OnlineProrab/backend/internal/subscriptions"
 )
 
 type DBTX interface {
@@ -62,7 +64,7 @@ func LoadClientStats(ctx context.Context, db DBTX, phone string) (ClientStats, e
 		       u.role,
 		       u.created_at,
 		       COALESCE(s.plan_code, ''),
-		       COALESCE(s.status, ''),
+		       COALESCE(`+subscriptions.EffectiveStatusSQL+`, ''),
 		       s.current_period_end,
 		       (SELECT COUNT(*) FROM projects p
 		        WHERE p.owner_id = u.id AND p.deleted_at IS NULL),
