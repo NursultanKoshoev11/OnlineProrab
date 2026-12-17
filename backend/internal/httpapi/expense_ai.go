@@ -293,26 +293,18 @@ func askExpenseAIForAllExpenseIDs(ctx context.Context, query string, items []Cos
 }
 
 func splitExpenseAIItems(items []CostItemDTO) [][]CostItemDTO {
-	if len(items) == 0 {
-		return nil
-	}
-	chunks := make([][]CostItemDTO, 0, (len(items)+expenseAIChunkSize-1)/expenseAIChunkSize)
-	current := make([]CostItemDTO, 0, expenseAIChunkSize)
-	for _, item := range items {
-		if len(current) >= expenseAIChunkSize {
-			chunks = append(chunks, current)
-			current = make([]CostItemDTO, 0, expenseAIChunkSize)
+	// Fit one batch at a time. Re-encoding the entire prefix after each item
+	// also repeated the contact filters up to a hundred times per expense.
+	var chunks [][]CostItemDTO
+	for len(items) > 0 {
+		end := min(len(items), expenseAIChunkSize)
+		count := len(compactExpenseAIModelItems(items[:end]))
+		// compactExpenseAIModelItems always accepts the first bounded record.
+		if count == 0 {
+			count = 1
 		}
-		candidate := append(append([]CostItemDTO(nil), current...), item)
-		if len(current) > 0 && len(compactExpenseAIModelItems(candidate)) < len(candidate) {
-			chunks = append(chunks, current)
-			current = []CostItemDTO{item}
-			continue
-		}
-		current = candidate
-	}
-	if len(current) > 0 {
-		chunks = append(chunks, current)
+		chunks = append(chunks, items[:count:count])
+		items = items[count:]
 	}
 	return chunks
 }

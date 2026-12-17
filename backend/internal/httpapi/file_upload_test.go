@@ -9,9 +9,31 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/NursultanKoshoev11/OnlineProrab/backend/internal/storage"
 )
+
+type uploadDeadlines struct {
+	*httptest.ResponseRecorder
+	read, write time.Time
+}
+
+func (w *uploadDeadlines) SetReadDeadline(d time.Time) error  { w.read = d; return nil }
+func (w *uploadDeadlines) SetWriteDeadline(d time.Time) error { w.write = d; return nil }
+
+func TestUploadDeadlinesCoverBodyAndStorage(t *testing.T) {
+	req := httptest.NewRequest("POST", "/api/v1/files/upload", strings.NewReader("--upload--\r\n"))
+	req.Header.Set("Content-Type", "multipart/form-data; boundary=upload")
+	w := &uploadDeadlines{ResponseRecorder: httptest.NewRecorder()}
+	start := time.Now()
+	if !readUploadBody(w, req, 1024) {
+		t.Fatal(w.Body.String())
+	}
+	if w.read.Before(start.Add(uploadBodyTimeout)) || w.write.Sub(w.read) < uploadWorkTimeout {
+		t.Fatalf("body deadline %v write deadline %v", w.read, w.write)
+	}
+}
 
 func TestFileDTODoesNotExposeStoragePath(t *testing.T) {
 	payload, err := json.Marshal(FileDTO{ID: "file-1", StoragePath: "private/secret.jpg"})
