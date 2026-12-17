@@ -28,12 +28,15 @@ func TestIsWatchdogCommand(t *testing.T) {
 func TestWatchdogClientAsksTheWatchdog(t *testing.T) {
 	var seen string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer fixture-token" {
+			t.Error("missing report token")
+		}
 		seen = r.URL.String()
 		_, _ = w.Write([]byte("Всё работает\n"))
 	}))
 	defer server.Close()
 
-	client := newWatchdogClient(WatchdogConfig{ReportURL: server.URL + "/report", Timeout: 5 * time.Second})
+	client := newWatchdogClient(WatchdogConfig{Token: "fixture-token", ReportURL: server.URL + "/report", Timeout: 5 * time.Second})
 	reply, err := client.report(context.Background(), "/mute", "2h")
 	if err != nil {
 		t.Fatal(err)

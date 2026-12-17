@@ -20,10 +20,12 @@ type WatchdogConfig struct {
 	// ReportURL is the watchdog's endpoint, e.g.
 	// http://stroy-watchdog:8081/report. Empty turns the commands off.
 	ReportURL string
+	Token     string
 	Timeout   time.Duration
 }
 
 type watchdogClient struct {
+	token   string
 	url     string
 	timeout time.Duration
 	client  *http.Client
@@ -35,9 +37,10 @@ func newWatchdogClient(cfg WatchdogConfig) watchdogClient {
 		timeout = 45 * time.Second
 	}
 	return watchdogClient{
+		token:   cfg.Token,
 		url:     strings.TrimSpace(cfg.ReportURL),
 		timeout: timeout,
-		client:  &http.Client{Timeout: timeout},
+		client:  &http.Client{Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}
 }
 
@@ -66,6 +69,9 @@ func (c watchdogClient) report(ctx context.Context, command, argument string) (s
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint.String(), nil)
 	if err != nil {
 		return "", err
+	}
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
 	}
 	resp, err := c.client.Do(req)
 	if err != nil {

@@ -47,4 +47,5 @@ GRANT SELECT (deleted_at,created_at,status) ON projects TO stroy_watchdog;
 GRANT SELECT (deleted_at,created_at,amount,created_by) ON cost_items TO stroy_watchdog;
 GRANT SELECT (status,trial_ends_at,current_period_end) ON account_subscriptions TO stroy_watchdog;
 GRANT SELECT (created_at,delivery_status) ON support_tickets TO stroy_watchdog;
+GRANT SELECT (platform,last_seen_at) ON push_tokens TO stroy_watchdog;
 COMMIT;

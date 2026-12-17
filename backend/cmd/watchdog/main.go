@@ -158,7 +158,7 @@ func run() error {
 	}
 	// The access bot owns the chat's updates, so it asks the watchdog over
 	// the Docker network instead. The port is never published.
-	reports := &watchdog.ReportServer{Bot: bot, Addr: envOr("WATCHDOG_REPORT_ADDR", ":8081")}
+	reports := &watchdog.ReportServer{Bot: bot, Addr: envOr("WATCHDOG_REPORT_ADDR", ":8081"), Token: strings.TrimSpace(os.Getenv("WATCHDOG_REPORT_TOKEN"))}
 	wg.Add(1)
 	go func() {
 		defer wg.Done()

@@ -50,6 +50,7 @@ func main() {
 		AdminIDs:        os.Getenv("TELEGRAM_ACCESS_BOT_ADMIN_IDS"),
 		PollTimeoutSecs: pollTimeoutSeconds(),
 		Watchdog: accessbot.WatchdogConfig{
+			Token:     strings.TrimSpace(os.Getenv("WATCHDOG_REPORT_TOKEN")),
 			ReportURL: strings.TrimSpace(os.Getenv("WATCHDOG_REPORT_URL")),
 			// A /server report probes the whole stack, including two public
 			// URLs, so the wait has to outlast something that is timing out.

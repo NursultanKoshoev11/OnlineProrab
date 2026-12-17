@@ -3,6 +3,7 @@ import argparse
 import fcntl
 import json
 import os
+import secrets
 from pathlib import Path
 import stat
 import subprocess
@@ -69,6 +70,8 @@ def provision(apply):
             print("Role grants verified and rolled back")
             return
         additions = []
+        if b"WATCHDOG_REPORT_TOKEN=" not in original:
+            additions.append(f"WATCHDOG_REPORT_TOKEN='{secrets.token_hex(32)}'\n")
         for role, key in ROLES.items():
             endpoint = url.netloc.rsplit("@", 1)[-1]
             value = url._replace(netloc=f"{role}:{passwords[role]}@{endpoint}").geturl()

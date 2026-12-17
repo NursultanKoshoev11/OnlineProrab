@@ -151,6 +151,7 @@ services:
       WATCHDOG_CONTAINERS: ${WATCHDOG_CONTAINERS:-stroy-api,stroy-postgres,stroy-caddy,stroy-website,stroy-obank-billing,stroy-access-bot}
       WATCHDOG_DISK_PATH: /host-metrics
       WATCHDOG_CONTAINER_SNAPSHOT: /host-metrics/containers.json
+      WATCHDOG_REPORT_TOKEN: ${WATCHDOG_REPORT_TOKEN:?private report token is required}
       WATCHDOG_DISK_MAX_PERCENT: ${WATCHDOG_DISK_MAX_PERCENT:-85}
       WATCHDOG_MEMORY_MIN_PERCENT: ${WATCHDOG_MEMORY_MIN_PERCENT:-10}
       WATCHDOG_BACKUP_MARKER: ${WATCHDOG_BACKUP_MARKER:-/host-backup/last-success}
@@ -207,6 +208,7 @@ services:
       TELEGRAM_ACCESS_BOT_ADMIN_IDS: ${TELEGRAM_ACCESS_BOT_ADMIN_IDS:-}
       TELEGRAM_ACCESS_BOT_POLL_TIMEOUT_SECONDS: ${TELEGRAM_ACCESS_BOT_POLL_TIMEOUT_SECONDS:-25}
       WATCHDOG_REPORT_URL: ${WATCHDOG_REPORT_URL:-http://stroy-watchdog:8081/report}
+      WATCHDOG_REPORT_TOKEN: ${WATCHDOG_REPORT_TOKEN:?private report token is required}
     volumes:
       # The database connection verifies the server certificate.
       - /etc/onlineprorab/postgres-ca.crt:/etc/onlineprorab/postgres-ca.crt:ro
