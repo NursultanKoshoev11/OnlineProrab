@@ -25,9 +25,12 @@ Future<void> waitFor(WidgetTester tester, Finder finder) async {
 /// Scrolls [finder] into view before tapping it. Flutter's own `tap` aims at
 /// the widget's centre whether or not that point is on screen.
 Future<void> tapVisible(WidgetTester tester, Finder finder) async {
-  await tester.ensureVisible(finder);
   await tester.pumpAndSettle();
-  await tester.tap(finder);
+  if (finder.hitTestable().evaluate().isEmpty) {
+    await tester.ensureVisible(finder);
+    await tester.pumpAndSettle();
+  }
+  await tester.tap(finder.hitTestable());
   await tester.pumpAndSettle();
 }
 
@@ -152,12 +155,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Отчёт расходов'), findsAtLeastNWidgets(1));
     await tester.tap(find.text('Ещё'));
-    await waitFor(tester, find.text('Разделы'));
+    // The heading inside the list scrolls away. The app bar identifies the tab
+    // even when returning from support or a subscription with the list scrolled.
+    final sections = find.text('Разделы объекта');
+    await waitFor(tester, sections);
 
     // Support is the one way out when someone is stuck, so the round trip is
     // checked: two fields, a send, and the server's own answer. The local
     // stack has no Telegram credentials, so it confirms the ticket was stored.
-    await tester.tap(find.text('Техподдержка'));
+    await tapVisible(tester, find.text('Техподдержка'));
     await waitFor(tester, find.text('Отправить обращение'));
     final supportFields = find.byType(TextField);
     expect(supportFields, findsNWidgets(2));
@@ -170,7 +176,7 @@ void main() {
     await waitFor(tester, find.textContaining('Обращение сохранено'));
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    await waitFor(tester, find.text('Разделы'));
+    await waitFor(tester, sections);
     expect(find.textContaining('Обращение сохранено'), findsNothing);
 
     // A fresh account is on the trial, and the screen has to say so from the
@@ -185,12 +191,19 @@ void main() {
     expect(find.text('Тариф не загружен'), findsNothing);
     await tester.tap(find.byTooltip('Закрыть'));
     await tester.pumpAndSettle();
-    await waitFor(tester, find.text('Разделы'));
+    await waitFor(tester, sections);
 
     // The report hands the PDF to whatever app opens one, which is nothing a
     // CI emulator can answer for; that the section is offered is the part
     // this test can honestly assert. Maestro checks the report screen itself.
-    expect(find.text('Отчёт расходов'), findsOneWidget);
+    final report = find.text('Отчёт расходов');
+    await tester.scrollUntilVisible(
+      report,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    expect(report.hitTestable(), findsOneWidget);
 
     await tester.tap(find.text('Обзор'));
     await waitFor(tester, find.text('Обзор объекта'));
