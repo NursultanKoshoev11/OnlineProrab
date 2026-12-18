@@ -171,17 +171,20 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     await waitFor(tester, find.text('Разделы'));
+    expect(find.textContaining('Обращение сохранено'), findsNothing);
 
     // A fresh account is on the trial, and the screen has to say so from the
     // server's answer rather than guess. The store rules forbid pointing
     // anyone at a checkout outside the app, so support is the only action.
-    await tester.tap(find.text('Подписка и доступ'));
+    await tapVisible(tester, find.text('Подписка и доступ'));
     await waitFor(tester, find.text('Подписка'));
-    await waitFor(tester, find.text('30 дней бесплатно'));
+    await waitFor(tester, find.textContaining('Действует до '));
+    expect(find.text('30 дней бесплатно'), findsOneWidget);
     expect(find.textContaining('Пробный период'), findsOneWidget);
     expect(find.text('Написать в поддержку'), findsOneWidget);
     expect(find.text('Тариф не загружен'), findsNothing);
     await tester.tap(find.byTooltip('Закрыть'));
+    await tester.pumpAndSettle();
     await waitFor(tester, find.text('Разделы'));
 
     // The report hands the PDF to whatever app opens one, which is nothing a

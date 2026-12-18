@@ -29,11 +29,8 @@ class _SubscriptionScreen extends StatefulWidget {
 
 class _SubscriptionScreenState extends State<_SubscriptionScreen>
     with WidgetsBindingObserver {
-  String _currentPlan = 'trial';
-  String _currentStatus = 'trialing';
-  DateTime? _subscriptionEndsAt;
-  int? _maxInvitedMembers;
-  bool _statusLoaded = false;
+  SubscriptionStatus? _subscription;
+  int _requestId = 0;
   String? _statusError;
 
   @override
@@ -59,53 +56,30 @@ class _SubscriptionScreenState extends State<_SubscriptionScreen>
   }
 
   Future<void> _loadCurrentSubscription() async {
+    final requestId = ++_requestId;
+    if (_statusError != null) setState(() => _statusError = null);
     try {
       final data = await widget.apiClient.getJson(
         '/api/v1/subscriptions/status',
       );
-      if (!mounted || data is! Map) return;
-      final plan = data['plan']?.toString();
-      final status = data['status']?.toString();
-      final endsAt = DateTime.tryParse(data['ends_at']?.toString() ?? '');
-      final maxMembers = (data['max_invited_members'] as num?)?.toInt();
-      if (plan == 'trial' || plan == 'standard' || plan == 'max') {
-        setState(() {
-          _currentPlan = plan!;
-          _currentStatus = status ?? 'trialing';
-          _subscriptionEndsAt = endsAt;
-          _maxInvitedMembers = maxMembers;
-          _statusLoaded = true;
-          _statusError = null;
-        });
-        if (widget.requiredRenewal &&
-            (status == 'active' || status == 'trialing')) {
-          widget.onSubscriptionRenewed?.call();
-        }
+      if (!mounted || requestId != _requestId) return;
+      final subscription = SubscriptionStatus.fromJson(data);
+      setState(() => _subscription = subscription);
+      if (widget.requiredRenewal && subscription.hasAccess) {
+        widget.onSubscriptionRenewed?.call();
       }
     } catch (error) {
-      // Never present the trial defaults as if they were this account's plan:
-      // say the data could not be loaded instead.
-      if (mounted) {
-        setState(() => _statusError = localizedApiError(error));
-      }
+      if (!mounted || requestId != _requestId) return;
+      setState(() {
+        _subscription = null;
+        _statusError = localizedApiError(error);
+      });
     }
   }
 
   int get _participantCount => widget.members
       .where((member) => member.role.trim().toLowerCase() != 'owner')
       .length;
-
-  /// Limits come from /subscriptions/status; the fixed numbers here are only a
-  /// fallback for the moment before the first response arrives, so a plan
-  /// change on the server can no longer leave the screen lying.
-  int _participantLimitFor(String plan) => switch (plan) {
-    'trial' => 0,
-    'max' => 20,
-    _ => 5,
-  };
-
-  int get _currentParticipantLimit =>
-      _maxInvitedMembers ?? _participantLimitFor(_currentPlan);
 
   String _planTitle(String plan) => switch (plan) {
     'max' => 'Максимальный',
@@ -120,9 +94,7 @@ class _SubscriptionScreenState extends State<_SubscriptionScreen>
     return '$day.$month.${date.year}';
   }
 
-  int? get _daysRemaining {
-    final endsAt = _subscriptionEndsAt;
-    if (endsAt == null) return null;
+  int _daysRemaining(DateTime endsAt) {
     final seconds = endsAt.difference(DateTime.now()).inSeconds;
     if (seconds <= 0) return 0;
     return (seconds + Duration.secondsPerDay - 1) ~/ Duration.secondsPerDay;
@@ -204,10 +176,9 @@ class _SubscriptionScreenState extends State<_SubscriptionScreen>
         ),
         const SizedBox(height: 6),
         Text(
-          _currentStatus == 'active'
-              ? 'Продление доступа происходит вне приложения. Если нужна '
-                    'помощь, напишите в поддержку.'
-              : 'Чтобы восстановить доступ, напишите в поддержку.',
+          _subscription?.hasAccess == false
+              ? 'Чтобы восстановить доступ, напишите в поддержку.'
+              : 'Если нужна помощь с подпиской, напишите в поддержку.',
           style: const TextStyle(color: _muted, fontSize: 11, height: 1.4),
         ),
       ],
@@ -301,6 +272,29 @@ class _SubscriptionScreenState extends State<_SubscriptionScreen>
   }
 
   Widget _buildCurrentSubscriptionCard() {
+    final subscription = _subscription;
+    if (subscription == null) {
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.all(15),
+          child: _statusError == null
+              ? const LinearProgressIndicator(
+                  semanticsLabel: 'Загрузка подписки',
+                )
+              : Column(
+                  children: [
+                    const Text('Тариф не загружен'),
+                    Text(_statusError!),
+                    TextButton(
+                      onPressed: _loadCurrentSubscription,
+                      child: const Text('Повторить'),
+                    ),
+                  ],
+                ),
+        ),
+      );
+    }
+    final days = _daysRemaining(subscription.endsAt);
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(15),
@@ -324,22 +318,20 @@ class _SubscriptionScreenState extends State<_SubscriptionScreen>
                 const SizedBox(width: 11),
                 Expanded(
                   child: Text(
-                    _statusError != null && !_statusLoaded
-                        ? 'Тариф не загружен'
-                        : _currentStatus == 'expired'
+                    !subscription.hasAccess
                         ? 'Подписка не активна'
-                        : _currentPlan == 'trial'
+                        : subscription.plan == 'trial'
                         ? '30 дней бесплатно'
-                        : _planTitle(_currentPlan),
+                        : _planTitle(subscription.plan),
                     style: const TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
-                if (widget.project != null && _statusLoaded)
+                if (widget.project != null)
                   Text(
-                    '$_participantCount/$_currentParticipantLimit',
+                    '$_participantCount/${subscription.maxMembers}',
                     style: const TextStyle(
                       color: _brand,
                       fontWeight: FontWeight.w600,
@@ -349,34 +341,28 @@ class _SubscriptionScreenState extends State<_SubscriptionScreen>
             ),
             const SizedBox(height: 10),
             Text(
-              _statusError != null && !_statusLoaded
-                  ? 'Не удалось получить тариф: ${_statusError!}'
-                  : _currentStatus == 'expired'
+              !subscription.hasAccess
                   ? 'Доступ к функциям рабочего пространства временно ограничен.'
-                  : _currentPlan == 'trial'
+                  : subscription.plan == 'trial'
                   ? 'Пробный период: 1 объект, участников добавить нельзя.'
-                  : 'Доступ команды включён в план «${_planTitle(_currentPlan)}».',
+                  : 'Доступ команды включён в план «${_planTitle(subscription.plan)}».',
               style: const TextStyle(color: _muted, fontSize: 12, height: 1.4),
             ),
             const SizedBox(height: 6),
-            if (_subscriptionEndsAt != null)
+            if (subscription.hasAccess || subscription.status == 'expired')
               Text(
-                _currentStatus == 'expired'
-                    ? 'Подписка закончилась ${_formatDate(_subscriptionEndsAt!)}'
-                    : 'Действует до ${_formatDate(_subscriptionEndsAt!)}',
+                !subscription.hasAccess
+                    ? 'Подписка закончилась ${_formatDate(subscription.endsAt)}'
+                    : 'Действует до ${_formatDate(subscription.endsAt)}',
                 style: TextStyle(
-                  color: _currentStatus == 'expired'
-                      ? Colors.redAccent
-                      : _brand,
+                  color: !subscription.hasAccess ? Colors.redAccent : _brand,
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
                 ),
               ),
-            if (_daysRemaining != null && _currentStatus != 'expired')
+            if (subscription.hasAccess)
               Text(
-                _daysRemaining == 0
-                    ? 'Срок заканчивается сегодня'
-                    : 'Осталось $_daysRemaining дн.',
+                days == 0 ? 'Срок заканчивается сегодня' : 'Осталось $days дн.',
                 style: const TextStyle(color: _muted, fontSize: 11),
               ),
           ],

@@ -1,24 +1,31 @@
 part of '../online_prorab_redesign.dart';
 
-class _SupportScreen extends StatefulWidget {
+class _SupportScreen extends StatelessWidget {
   const _SupportScreen({required this.apiClient});
 
   final ApiClient apiClient;
 
   @override
-  State<_SupportScreen> createState() => _SupportScreenState();
+  Widget build(BuildContext context) {
+    // Keep the confirmation on this route when the user goes back immediately.
+    return ScaffoldMessenger(child: _SupportForm(apiClient: apiClient));
+  }
 }
 
-class _SupportScreenState extends State<_SupportScreen> {
+class _SupportForm extends StatefulWidget {
+  const _SupportForm({required this.apiClient});
+
+  final ApiClient apiClient;
+
+  @override
+  State<_SupportForm> createState() => _SupportFormState();
+}
+
+class _SupportFormState extends State<_SupportForm> {
   final _subject = TextEditingController();
   final _message = TextEditingController();
   bool _sending = false;
   String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-  }
 
   @override
   void dispose() {
