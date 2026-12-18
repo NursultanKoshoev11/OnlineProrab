@@ -202,6 +202,7 @@ class DemoDataState {
   final List<Map<String, dynamic>> members;
   final List<Map<String, dynamic>> auditLogs;
   int _sequence = 100;
+  final _demoPeriodEnd = DateTime.now().toUtc().add(const Duration(days: 30));
 
   http.Response handle(http.BaseRequest request) {
     final path = request.url.path;
@@ -224,6 +225,14 @@ class DemoDataState {
     }
     if (method == 'POST' && path == '/api/v1/auth/session/logout') {
       return _json({'status': 'logged_out'});
+    }
+    if (method == 'GET' && path == '/api/v1/subscriptions/status') {
+      return _json({
+        'plan': 'standard',
+        'status': 'active',
+        'ends_at': _demoPeriodEnd.toIso8601String(),
+        'max_invited_members': 5,
+      });
     }
     if (method == 'DELETE' && path == '/api/v1/account') {
       projects.clear();

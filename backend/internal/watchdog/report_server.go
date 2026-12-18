@@ -2,6 +2,7 @@ package watchdog
 
 import (
 	"context"
+	"crypto/subtle"
 	"fmt"
 	"log/slog"
 	"net"
@@ -16,9 +17,10 @@ import (
 // access bot. So the watchdog does not read the chat: the access bot forwards
 // the commands it does not own to this endpoint and relays the answer. That
 // keeps one bot for everything while the monitoring stays here, next to the
-// Docker socket and the probes.
+// host metrics and the probes.
 type ReportServer struct {
-	Bot *Bot
+	Token string
+	Bot   *Bot
 	// Addr defaults to :8081. It is never published outside the Docker
 	// network: the only caller is the access bot container.
 	Addr string
@@ -68,6 +70,10 @@ func (s *ReportServer) Run(ctx context.Context) {
 }
 
 func (s *ReportServer) handleReport(w http.ResponseWriter, r *http.Request) {
+	if s.Token == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+s.Token)) != 1 {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", http.MethodGet)
 		http.Error(w, "only GET", http.StatusMethodNotAllowed)

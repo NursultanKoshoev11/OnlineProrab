@@ -1,0 +1,17 @@
+[Unit]
+Description=Export container health for STROY
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh /usr/local/libexec/onlineprorab-containers.sh
+StateDirectory=onlineprorab-monitor
+StateDirectoryMode=0755
+TimeoutStartSec=15s
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX

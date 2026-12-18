@@ -225,6 +225,7 @@ class _ProjectWorkspaceState extends State<_ProjectWorkspace> {
                             : null,
                       ),
                       _ExpensesTab(
+                        account: widget.session.phone,
                         project: _currentProject,
                         repository: widget.deps.costItemRepository,
                         fileRepository: widget.deps.fileRepository,

@@ -126,7 +126,12 @@ func Run() {
 	defer db.Close()
 
 	migrationCtx, migrationCancel := context.WithTimeout(rootCtx, 60*time.Second)
-	if err := db.ApplyMigrations(migrationCtx); err != nil {
+	migrate := db.ApplyMigrations
+	if cfg.IsProduction() {
+		// Deployment applies DDL with a separate short-lived identity.
+		migrate = db.CheckRuntimeSchema
+	}
+	if err := migrate(migrationCtx); err != nil {
 		migrationCancel()
 		slog.Error("database_migration_failed", "error", err)
 		os.Exit(1)

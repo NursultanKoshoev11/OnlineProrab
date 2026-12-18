@@ -251,6 +251,17 @@ func pruneAuthHistoryIfDueContext(parent context.Context) {
 
 func pruneAuthHistory(ctx context.Context) error {
 	if err := deleteExpiredAuthRows(ctx, `
+		DELETE FROM idempotency_keys
+		WHERE id IN (
+			SELECT id FROM idempotency_keys
+			WHERE route IN ('files/upload','cost-items','projects') AND expires_at < now() - make_interval(secs => $1)
+			ORDER BY expires_at
+			LIMIT $2
+		)
+	`, 0); err != nil {
+		return fmt.Errorf("expired write keys: %w", err)
+	}
+	if err := deleteExpiredAuthRows(ctx, `
 		DELETE FROM auth_attempts
 		WHERE id IN (
 			SELECT id FROM auth_attempts

@@ -21,7 +21,15 @@ void main() {
   testWidgets('the login screen refuses every number that cannot get an SMS', (
     tester,
   ) async {
-    app.main();
+    // Firebase setup precedes runApp, and session restoration can outlive the
+    // first frame. An idle animation queue alone does not mean login is ready.
+    await app.main();
+    final submit = find.text('Получить код');
+    final deadline = DateTime.now().add(const Duration(seconds: 45));
+    while (submit.evaluate().isEmpty && DateTime.now().isBefore(deadline)) {
+      await tester.pump(const Duration(milliseconds: 250));
+    }
+    expect(submit, findsOneWidget);
     await tester.pumpAndSettle();
 
     var surfaceConverted = false;
@@ -37,14 +45,13 @@ void main() {
 
     await capture('11-login');
 
-    final submit = find.text('Получить код');
-    await tester.ensureVisible(submit);
-
     Future<void> submitNumber(String? phone) async {
       if (phone != null) {
         await tester.enterText(find.byType(TextField).first, phone);
         await tester.pumpAndSettle();
       }
+      await tester.ensureVisible(submit);
+      await tester.pumpAndSettle();
       await tester.tap(submit);
       await tester.pumpAndSettle();
     }

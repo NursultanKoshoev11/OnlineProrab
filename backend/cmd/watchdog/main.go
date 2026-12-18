@@ -68,9 +68,14 @@ func run() error {
 		defer pool.Close()
 	}
 
+	snapshot := strings.TrimSpace(os.Getenv("WATCHDOG_CONTAINER_SNAPSHOT"))
+	if os.Getenv("APP_ENV") == "production" && snapshot == "" {
+		return errors.New("WATCHDOG_CONTAINER_SNAPSHOT required in production")
+	}
 	docker := &watchdog.DockerProbe{
-		SocketPath: envOr("WATCHDOG_DOCKER_SOCKET", "/var/run/docker.sock"),
-		Expect:     splitList(envOr("WATCHDOG_CONTAINERS", "stroy-api,stroy-postgres,stroy-caddy,stroy-website,stroy-obank-billing,stroy-access-bot")),
+		SnapshotPath: snapshot,
+		SocketPath:   envOr("WATCHDOG_DOCKER_SOCKET", "/var/run/docker.sock"),
+		Expect:       splitList(envOr("WATCHDOG_CONTAINERS", "stroy-api,stroy-postgres,stroy-caddy,stroy-website,stroy-obank-billing,stroy-access-bot")),
 	}
 
 	probes := []watchdog.Prober{
@@ -153,7 +158,7 @@ func run() error {
 	}
 	// The access bot owns the chat's updates, so it asks the watchdog over
 	// the Docker network instead. The port is never published.
-	reports := &watchdog.ReportServer{Bot: bot, Addr: envOr("WATCHDOG_REPORT_ADDR", ":8081")}
+	reports := &watchdog.ReportServer{Bot: bot, Addr: envOr("WATCHDOG_REPORT_ADDR", ":8081"), Token: strings.TrimSpace(os.Getenv("WATCHDOG_REPORT_TOKEN"))}
 	wg.Add(1)
 	go func() {
 		defer wg.Done()

@@ -2,8 +2,20 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:online_prorab/services/demo_mode.dart';
+import 'package:online_prorab/services/subscription_status.dart';
 
 void main() {
+  test('offline projects get a consistent demo subscription', () async {
+    final client = DemoHttpClient();
+    addTearDown(client.close);
+    final url = Uri.parse('http://offline.demo/api/v1/subscriptions/status');
+    final response = await client.get(url);
+    expect(response.statusCode, 200);
+    final status = SubscriptionStatus.fromJson(jsonDecode(response.body));
+    expect(status.plan, 'standard');
+    expect(status.hasAccess, isTrue);
+    expect((await client.get(url)).body, response.body);
+  });
   test('archiving preserves project details and allows restoring', () async {
     final client = DemoHttpClient();
     addTearDown(client.close);

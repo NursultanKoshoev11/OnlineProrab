@@ -44,11 +44,12 @@ func registerAPIRoutes(mux *http.ServeMux) {
 		withPublicSupportRateLimit(PublicSupportTickets),
 	)
 	mux.HandleFunc(api+"/app/version", AppVersion)
-	mux.HandleFunc(api+"/auth/sms/request", withSMSRequestRateLimit(RequestSMSCode))
-	mux.HandleFunc(api+"/auth/sms/verify", withSMSVerifyRateLimit(VerifySMSCode))
+	alerts := &loginAlerts{}
+	mux.HandleFunc(api+"/auth/sms/request", alerts.watch("запрос кода", withSMSRequestRateLimit(RequestSMSCode)))
+	mux.HandleFunc(api+"/auth/sms/verify", alerts.watch("проверка кода", withSMSVerifyRateLimit(VerifySMSCode)))
 	mux.HandleFunc(api+"/account/deletion/verify", withSMSVerifyRateLimit(VerifyAccountDeletionSMSCode))
-	mux.HandleFunc(api+"/auth/session", requireAuth(CreateSession))
-	mux.HandleFunc(api+"/auth/session/refresh", RefreshSession)
+	mux.HandleFunc(api+"/auth/session", alerts.watch("создание сессии", requireAuth(CreateSession)))
+	mux.HandleFunc(api+"/auth/session/refresh", alerts.watch("обновление сессии", RefreshSession))
 	mux.HandleFunc(api+"/auth/session/logout", LogoutSession)
 	mux.HandleFunc(api+"/account", requireAccountDeletionAuth(DeleteAccount))
 	mux.HandleFunc(api+"/subscriptions/plans", optionalAuth(ListPlans))

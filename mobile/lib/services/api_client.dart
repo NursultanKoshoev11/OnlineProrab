@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:online_prorab/services/api_config.dart';
 import 'package:online_prorab/services/demo_mode.dart';
+import 'package:online_prorab/services/upload_request.dart';
 
 class ApiClient {
   ApiClient({
@@ -16,6 +17,8 @@ class ApiClient {
 
   final http.Client _httpClient;
   final Duration _timeout;
+  // Three minutes for the body, one minute for storage and response margin.
+  static const _uploadTimeout = Duration(minutes: 4, seconds: 20);
 
   /// First pause between retries of the two session requests that must not be
   /// lost: the bootstrap exchange and the token refresh. Tests pass
@@ -161,13 +164,14 @@ class ApiClient {
     required String startDate,
     double budgetAmount = 0,
     String currency = 'KGS',
-  }) => postJson('/api/v1/projects', {
+    String? requestKey,
+  }) => _postJson('/api/v1/projects', {
     'name': name,
     'address': address,
     'start_date': startDate,
     'budget_amount': budgetAmount,
     'currency': currency,
-  });
+  }, requestKey: requestKey);
 
   Future<Map<String, dynamic>> createProjectWithCover({
     required String name,
@@ -177,12 +181,15 @@ class ApiClient {
     required String fileName,
     double budgetAmount = 0,
     String currency = 'KGS',
+    void Function(int)? onProgress,
+    String? requestKey,
   }) async {
     Future<http.Response> sendUpload() async {
-      final request = http.MultipartRequest(
-        'POST',
+      final request = UploadRequest(
         ApiConfig.endpoint('/api/v1/projects/create-with-cover'),
+        onProgress,
       );
+      if (requestKey != null) request.headers['Idempotency-Key'] = requestKey;
       request.headers['Accept'] = 'application/json';
       final token = accessToken;
       if (token != null && token.isNotEmpty) {
@@ -203,11 +210,11 @@ class ApiClient {
           filename: fileName,
         ),
       );
-      final streamed = await _httpClient.send(request).timeout(_timeout);
+      final streamed = await _httpClient.send(request);
       return http.Response.fromStream(streamed);
     }
 
-    final response = await _send(sendUpload);
+    final response = await _send(sendUpload, timeout: _uploadTimeout);
     return _decodeObject(response);
   }
 
@@ -244,6 +251,7 @@ class ApiClient {
   }
 
   Future<Map<String, dynamic>> searchExpensesWithAI({
+    bool allowExternalAI = false,
     required String projectId,
     required String query,
     String? searchQuery,
@@ -257,6 +265,7 @@ class ApiClient {
         body: jsonEncode({
           'project_id': projectId,
           'query': query,
+          'allow_external_ai': allowExternalAI,
           'search_query': ?searchQuery,
           if (fromDate != null && toDate != null) ...{
             'from_date': fromDate,
@@ -279,7 +288,8 @@ class ApiClient {
     String currency = 'KGS',
     String vendor = '',
     String? receiptFileId,
-  }) => postJson('/api/v1/cost-items', {
+    String? requestKey,
+  }) => _postJson('/api/v1/cost-items', {
     'project_id': projectId,
     'title': title,
     'amount': amount,
@@ -289,7 +299,7 @@ class ApiClient {
     'vendor': vendor,
     'spent_at': spentAt,
     'receipt_file_id': ?receiptFileId,
-  });
+  }, requestKey: requestKey);
 
   /// Sends only the fields the caller wants to change. Posting defaults for
   /// the rest used to move a USD expense to KGS and erase its vendor whenever
@@ -412,12 +422,16 @@ class ApiClient {
     required String kind,
     required String filePath,
     required String fileName,
+    String? uploadKey,
+    void Function(int)? onProgress,
   }) async {
+    final key = uploadKey ?? newWriteKey();
     Future<http.Response> sendUpload() async {
-      final request = http.MultipartRequest(
-        'POST',
+      final request = UploadRequest(
         ApiConfig.endpoint('/api/v1/files/upload'),
+        onProgress,
       );
+      request.headers['Idempotency-Key'] = key;
       request.headers['Accept'] = 'application/json';
       final token = accessToken;
       if (token != null && token.isNotEmpty) {
@@ -431,11 +445,11 @@ class ApiClient {
       request.files.add(
         await http.MultipartFile.fromPath('file', filePath, filename: fileName),
       );
-      final streamed = await _httpClient.send(request).timeout(_timeout);
+      final streamed = await _httpClient.send(request);
       return http.Response.fromStream(streamed);
     }
 
-    final response = await _send(sendUpload);
+    final response = await _send(sendUpload, timeout: _uploadTimeout);
     return _decodeObject(response);
   }
 
@@ -475,11 +489,15 @@ class ApiClient {
     Map<String, dynamic> body, {
     bool retry = true,
     bool includeBearer = true,
+    String? requestKey,
   }) async {
     final response = await _send(
       () => _httpClient.post(
         ApiConfig.endpoint(path),
-        headers: _headers(includeBearer: includeBearer),
+        headers: {
+          ..._headers(includeBearer: includeBearer),
+          'Idempotency-Key': ?requestKey,
+        },
         body: jsonEncode(body),
       ),
       retry: retry,

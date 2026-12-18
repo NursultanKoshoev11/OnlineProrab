@@ -11,6 +11,7 @@ String _expenseWord(int count) {
 
 class _ExpensesTab extends StatefulWidget {
   const _ExpensesTab({
+    required this.account,
     required this.project,
     required this.repository,
     required this.fileRepository,
@@ -22,6 +23,7 @@ class _ExpensesTab extends StatefulWidget {
     required this.canManage,
   });
 
+  final String account;
   final RemoteProject project;
   final CostItemRepository repository;
   final ProjectFileRepository fileRepository;
@@ -37,7 +39,8 @@ class _ExpensesTab extends StatefulWidget {
 }
 
 class _ExpensesTabState extends State<_ExpensesTab> {
-  static const _voiceProcessingConsentKey = 'stroy.voice_processing_consent.v1';
+  static const _consents = FlutterSecureStorage();
+  bool _choosing = false;
 
   final _search = TextEditingController();
   late List<RemoteCostItem> _items;
@@ -186,6 +189,14 @@ class _ExpensesTabState extends State<_ExpensesTab> {
                   result: _aiResult!,
                   onClose: _closeAiReport,
                 ),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    icon: const Icon(Icons.privacy_tip_outlined, size: 18),
+                    onPressed: () => _permission(voice: false, change: true),
+                    label: const Text('Настройки ИИ'),
+                  ),
+                ),
               ],
               const SizedBox(height: 14),
               Card(
@@ -321,48 +332,79 @@ class _ExpensesTabState extends State<_ExpensesTab> {
     );
   }
 
-  Future<void> _voiceSearch() async {
-    final preferences = await SharedPreferences.getInstance();
-    final consentGiven =
-        preferences.getBool(_voiceProcessingConsentKey) ?? false;
-    if (!mounted) return;
-
-    if (!consentGiven) {
-      final mayProcessVoice = await showDialog<bool>(
+  // Keep choices in encrypted storage. A different signed-in account never
+  // inherits a decision made by the previous user of this device.
+  Future<bool> _permission({required bool voice, bool change = false}) async {
+    if (_choosing) return false;
+    _choosing = true;
+    final account = widget.account;
+    final key = voice ? 'stroy.speech.v2' : 'stroy.external_ai.v2';
+    try {
+      if (!change) {
+        String? remembered;
+        try {
+          remembered = await _consents.read(key: key);
+        } catch (_) {
+          // Without secure storage ask again, never assume consent.
+        }
+        if (!mounted || widget.account != account) return false;
+        if (remembered == 'yes|$account') return true;
+        if (!voice && remembered == 'no|$account') return false;
+      }
+      if (!mounted || widget.account != account) return false;
+      final choice = await showDialog<bool>(
         context: context,
-        builder: (dialogContext) => AlertDialog(
-          actionsAlignment: MainAxisAlignment.end,
-          actionsOverflowButtonSpacing: 4,
-          actionsPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-          buttonPadding: const EdgeInsets.symmetric(horizontal: 4),
-          title: const Text('Обработка голосового поиска'),
-          content: const Text(
-            'Аудио передаётся системному сервису распознавания речи '
-            '(на iOS — Apple; на Android — сервис, выбранный на устройстве). '
-            'Если нажать «Найти расходы», распознанный запрос и сведения о '
-            'расходах выбранного объекта (названия, описания, суммы, валюты, '
-            'поставщики и даты) сервер STROY отправит настроенному внешнему '
-            'AI-провайдеру, если он включён (например, DeepSeek, Google Gemini, Groq или OpenRouter). '
-            'При ошибке одного сервиса запрос может перейти к резервному провайдеру. '
-            'Не диктуйте пароли, коды и другие чувствительные данные.',
+        builder: (context) => AlertDialog(
+          scrollable: true,
+          title: Text(voice ? 'Голосовой поиск' : 'Поиск с помощью ИИ'),
+          content: Text(
+            voice
+                ? 'Для распознавания речи аудио получит системный сервис Apple или выбранный сервис Android. Не диктуйте пароли и коды.'
+                : 'Для поиска сервер передаст запрос, названия, описания, категории и поставщиков расходов объекта внешнему сервису ИИ. Это может быть DeepSeek, Google Gemini, Groq или OpenRouter. При сбое возможна отправка резервному сервису.\n\nМожно оставить обычный поиск. Выбор можно изменить под результатами поиска.',
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('Отмена'),
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(voice ? 'Отмена' : 'Без ИИ'),
             ),
             FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('Продолжить'),
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Разрешить'),
             ),
           ],
         ),
       );
-      if (mayProcessVoice != true || !mounted) return;
-      await preferences.setBool(_voiceProcessingConsentKey, true);
+      if (!mounted || widget.account != account || choice == null) return false;
+      if (!voice || choice) {
+        try {
+          await _consents.write(
+            key: key,
+            value: '${choice ? 'yes' : 'no'}|$account',
+          );
+        } catch (_) {
+          // A failed revocation must not silently re-use the old grant.
+          if (!choice) {
+            try {
+              await _consents.delete(key: key);
+            } catch (_) {}
+            if (mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Не удалось сохранить выбор на устройстве.'),
+                ),
+              );
+            }
+          }
+        }
+      }
+      return choice && mounted && widget.account == account;
+    } finally {
+      _choosing = false;
     }
+  }
 
-    if (!mounted) return;
+  Future<void> _voiceSearch() async {
+    if (!await _permission(voice: true) || !mounted) return;
 
     final value = await showModalBottomSheet<String>(
       context: context,
@@ -379,7 +421,16 @@ class _ExpensesTabState extends State<_ExpensesTab> {
   }
 
   Future<void> _runAiSearch(String query) async {
-    if (query.trim().isEmpty) return;
+    if (query.trim().isEmpty || _choosing || _aiLoading) return;
+    final project = widget.project.id;
+    final account = widget.account;
+    final allowExternalAI = await _permission(voice: false);
+    if (!mounted ||
+        project != widget.project.id ||
+        account != widget.account ||
+        _search.text.trim() != query.trim()) {
+      return;
+    }
     setState(() {
       _aiLoading = true;
       _aiError = null;
@@ -389,6 +440,7 @@ class _ExpensesTabState extends State<_ExpensesTab> {
     try {
       final dateRange = parseExpenseSearchQuery(query, now: DateTime.now());
       final result = await widget.repository.searchWithAI(
+        allowExternalAI: allowExternalAI,
         projectId: widget.project.id,
         query: query.trim(),
         searchQuery: dateRange.fromDate == null

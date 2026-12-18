@@ -163,13 +163,10 @@ func TestAPIEndToEnd(t *testing.T) {
 		status, body, _ = client.request(t, http.MethodDelete, "/api/v1/projects/"+e2eProjectB, other.accessToken, nil, "")
 		assertStatus(t, status, body, http.StatusOK)
 
-		status, body, _ = client.requestJSON(t, http.MethodPost, "/api/v1/projects", other.accessToken, map[string]any{
+		// The reply may be lost precisely when creating the last allowed project.
+		createdID := createAndRetry(t, client, other, "/api/v1/projects", map[string]any{
 			"name": "created project", "address": "Local", "budget_amount": 100, "currency": "KGS", "start_date": "2026-11-18",
 		})
-		assertStatus(t, status, body, http.StatusCreated)
-		var created map[string]any
-		decodeJSON(t, body, &created)
-		createdID := stringField(t, created, "id")
 
 		status, body, _ = client.request(t, http.MethodPatch, "/api/v1/projects/"+createdID, other.accessToken, mustMarshal(t, map[string]any{
 			"name": "updated project", "status": "active", "budget_amount": 101, "currency": "KGS", "start_date": "2026-11-18",
@@ -313,13 +310,28 @@ func acceptIncomingInvite(t *testing.T, client *apiClient, invitee session, proj
 
 func createCostItem(t *testing.T, client *apiClient, owner session, projectID string) string {
 	t.Helper()
-	status, body, _ := client.requestJSON(t, http.MethodPost, "/api/v1/cost-items", owner.accessToken, map[string]any{
+	return createAndRetry(t, client, owner, "/api/v1/cost-items", map[string]any{
 		"project_id": projectID, "title": "E2E cement", "description": "API test", "amount": 1250, "currency": "KGS", "spent_at": "2026-11-18",
 	})
-	assertStatus(t, status, body, http.StatusCreated)
-	var item map[string]any
-	decodeJSON(t, body, &item)
-	return stringField(t, item, "id")
+}
+
+func createAndRetry(t *testing.T, client *apiClient, user session, path string, data map[string]any) string {
+	t.Helper()
+	key := fmt.Sprintf("e2e-create-%d", time.Now().UnixNano())
+	request := mustMarshal(t, data)
+	var id string
+	for range 2 {
+		status, body, _ := client.requestWithKey(t, http.MethodPost, path, user.accessToken, request, "application/json", key)
+		assertStatus(t, status, body, http.StatusCreated)
+		var result map[string]any
+		decodeJSON(t, body, &result)
+		got := stringField(t, result, "id")
+		if id != "" && id != got {
+			t.Fatalf("%s created duplicate records", path)
+		}
+		id = got
+	}
+	return id
 }
 
 func createTask(t *testing.T, client *apiClient, owner session, projectID string) string {
@@ -346,11 +358,23 @@ func createDailyReport(t *testing.T, client *apiClient, owner session, projectID
 
 func uploadReceipt(t *testing.T, client *apiClient, owner session, projectID string) string {
 	t.Helper()
-	status, body, _ := client.upload(t, owner.accessToken, projectID, "receipt")
+	key := fmt.Sprintf("e2e-receipt-%d", time.Now().UnixNano())
+	status, body, _ := client.uploadWithKey(t, owner.accessToken, projectID, "receipt", key, "e2e")
 	assertStatus(t, status, body, http.StatusCreated)
 	var item map[string]any
 	decodeJSON(t, body, &item)
 	fileID := stringField(t, item, "id")
+
+	// Simulate a lost response. The retry has a different multipart boundary.
+	status, body, _ = client.uploadWithKey(t, owner.accessToken, projectID, "receipt", key, "e2e")
+	assertStatus(t, status, body, http.StatusCreated)
+	var retry map[string]any
+	decodeJSON(t, body, &retry)
+	if stringField(t, retry, "id") != fileID {
+		t.Fatal("receipt was saved twice")
+	}
+	status, body, _ = client.uploadWithKey(t, owner.accessToken, projectID, "receipt", key, "changed")
+	assertStatus(t, status, body, http.StatusConflict)
 
 	status, body, headers := client.request(t, http.MethodGet, "/api/v1/files/download?file_id="+url.QueryEscape(fileID), owner.accessToken, nil, "")
 	assertStatus(t, status, body, http.StatusOK)
@@ -365,6 +389,11 @@ func uploadReceipt(t *testing.T, client *apiClient, owner session, projectID str
 
 func (c *apiClient) upload(t *testing.T, token, projectID, kind string) (int, []byte, http.Header) {
 	t.Helper()
+	return c.uploadWithKey(t, token, projectID, kind, "", "e2e")
+}
+
+func (c *apiClient) uploadWithKey(t *testing.T, token, projectID, kind, key, content string) (int, []byte, http.Header) {
+	t.Helper()
 	var buffer bytes.Buffer
 	writer := multipart.NewWriter(&buffer)
 	_ = writer.WriteField("project_id", projectID)
@@ -373,11 +402,11 @@ func (c *apiClient) upload(t *testing.T, token, projectID, kind string) (int, []
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _ = part.Write([]byte("%PDF-1.4\n% e2e\n"))
+	_, _ = part.Write([]byte("%PDF-1.4\n% " + content + "\n"))
 	if err := writer.Close(); err != nil {
 		t.Fatal(err)
 	}
-	return c.request(t, http.MethodPost, "/api/v1/files/upload", token, buffer.Bytes(), writer.FormDataContentType())
+	return c.requestWithKey(t, http.MethodPost, "/api/v1/files/upload", token, buffer.Bytes(), writer.FormDataContentType(), key)
 }
 
 func (c *apiClient) requestJSON(t *testing.T, method, path, token string, value any) (int, []byte, http.Header) {
@@ -386,6 +415,11 @@ func (c *apiClient) requestJSON(t *testing.T, method, path, token string, value 
 }
 
 func (c *apiClient) request(t *testing.T, method, path, token string, body []byte, contentType string) (int, []byte, http.Header) {
+	t.Helper()
+	return c.requestWithKey(t, method, path, token, body, contentType, "")
+}
+
+func (c *apiClient) requestWithKey(t *testing.T, method, path, token string, body []byte, contentType, key string) (int, []byte, http.Header) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -398,6 +432,9 @@ func (c *apiClient) request(t *testing.T, method, path, token string, body []byt
 	}
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
+	}
+	if key != "" {
+		req.Header.Set("Idempotency-Key", key)
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {

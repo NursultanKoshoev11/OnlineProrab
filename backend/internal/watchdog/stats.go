@@ -26,6 +26,8 @@ type Stats struct {
 	SubsExpired   int64
 	TicketsWeek   int64
 	TicketsFailed int64
+	PushIOS       int64
+	PushAndroid   int64
 	// Problems collects the queries that did not run, so a broken report
 	// says so instead of quietly showing zeros.
 	Problems []string
@@ -80,12 +82,17 @@ func CollectStats(ctx context.Context, db Queryer) Stats {
 		 WHERE created_by IS NOT NULL AND created_at >= now() - interval '7 days'`, &s.ActiveWeek)
 
 	scalar("платные подписки",
-		`SELECT count(*) FROM account_subscriptions WHERE status = 'active'`, &s.SubsPaid)
+		`SELECT count(*) FROM account_subscriptions WHERE status = 'active' AND (current_period_end IS NULL OR current_period_end > now())`, &s.SubsPaid)
 	scalar("пробные подписки",
-		`SELECT count(*) FROM account_subscriptions WHERE status = 'trialing'`, &s.SubsTrial)
+		`SELECT count(*) FROM account_subscriptions WHERE status = 'trialing' AND trial_ends_at > now()`, &s.SubsTrial)
 	scalar("истёкшие подписки",
-		`SELECT count(*) FROM account_subscriptions WHERE status IN ('expired', 'canceled', 'past_due')`,
+		`SELECT count(*) FROM account_subscriptions WHERE status IN ('expired', 'canceled', 'past_due')
+            OR (status='trialing' AND trial_ends_at <= now())
+            OR (status='active' AND current_period_end <= now())`,
 		&s.SubsExpired)
+
+	scalar("регистрации iOS", `SELECT count(*) FROM push_tokens WHERE platform='ios' AND last_seen_at>=now()-interval '7 days'`, &s.PushIOS)
+	scalar("регистрации Android", `SELECT count(*) FROM push_tokens WHERE platform='android' AND last_seen_at>=now()-interval '7 days'`, &s.PushAndroid)
 
 	scalar("обращения за неделю",
 		`SELECT count(*) FROM support_tickets WHERE created_at >= now() - interval '7 days'`, &s.TicketsWeek)
@@ -116,6 +123,7 @@ func (s Stats) Format(now time.Time) string {
 	fmt.Fprintf(&b, "<b>Подписки</b>\nПлатных: %d, пробных: %d, закончившихся: %d\n\n",
 		s.SubsPaid, s.SubsTrial, s.SubsExpired)
 
+	fmt.Fprintf(&b, "<b>Регистрации push за 7 дней</b>\niOS %d · Android %d\n\n", s.PushIOS, s.PushAndroid)
 	fmt.Fprintf(&b, "<b>Поддержка</b>\nОбращений за неделю: %d", s.TicketsWeek)
 	if s.TicketsFailed > 0 {
 		fmt.Fprintf(&b, "\n⚠️ Не доставлено: %d", s.TicketsFailed)

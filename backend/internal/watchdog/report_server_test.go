@@ -14,13 +14,32 @@ func reportServerFixture(t *testing.T) *ReportServer {
 		return Status{Name: "API", OK: true, Detail: "200"}
 	}}
 	bot, _ := botFixture(t, probe)
-	return &ReportServer{Bot: bot}
+	return &ReportServer{Bot: bot, Token: "fixture-token"}
+}
+
+func signedReport(method, path string) *http.Request {
+	req := httptest.NewRequest(method, path, nil)
+	req.Header.Set("Authorization", "Bearer fixture-token")
+	return req
+}
+
+func TestReportsRequirePrivateToken(t *testing.T) {
+	server := reportServerFixture(t)
+	for _, auth := range []string{"", "Bearer other"} {
+		req := httptest.NewRequest(http.MethodGet, "/report?cmd=mute&arg=30m", nil)
+		req.Header.Set("Authorization", auth)
+		recorder := httptest.NewRecorder()
+		server.handleReport(recorder, req)
+		if recorder.Code != http.StatusUnauthorized {
+			t.Fatalf("unauthorized report status %d", recorder.Code)
+		}
+	}
 }
 
 func TestReportEndpointAnswersInPlainText(t *testing.T) {
 	server := reportServerFixture(t)
 	recorder := httptest.NewRecorder()
-	server.handleReport(recorder, httptest.NewRequest(http.MethodGet, "/report?cmd=server", nil))
+	server.handleReport(recorder, signedReport(http.MethodGet, "/report?cmd=server"))
 
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %q", recorder.Code, recorder.Body.String())
@@ -38,7 +57,7 @@ func TestReportEndpointAnswersInPlainText(t *testing.T) {
 func TestReportEndpointKeepsHTMLWhenAsked(t *testing.T) {
 	server := reportServerFixture(t)
 	recorder := httptest.NewRecorder()
-	server.handleReport(recorder, httptest.NewRequest(http.MethodGet, "/report?cmd=server&format=html", nil))
+	server.handleReport(recorder, signedReport(http.MethodGet, "/report?cmd=server&format=html"))
 
 	if !strings.Contains(recorder.Body.String(), "<b>") {
 		t.Fatalf("want HTML, got %q", recorder.Body.String())
@@ -48,7 +67,7 @@ func TestReportEndpointKeepsHTMLWhenAsked(t *testing.T) {
 func TestReportEndpointAcceptsACommandWithoutASlash(t *testing.T) {
 	server := reportServerFixture(t)
 	recorder := httptest.NewRecorder()
-	server.handleReport(recorder, httptest.NewRequest(http.MethodGet, "/report?cmd=mute&arg=30m", nil))
+	server.handleReport(recorder, signedReport(http.MethodGet, "/report?cmd=mute&arg=30m"))
 
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d", recorder.Code)
@@ -64,7 +83,7 @@ func TestReportEndpointAcceptsACommandWithoutASlash(t *testing.T) {
 func TestReportEndpointRefusesUnknownCommands(t *testing.T) {
 	server := reportServerFixture(t)
 	recorder := httptest.NewRecorder()
-	server.handleReport(recorder, httptest.NewRequest(http.MethodGet, "/report?cmd=deploy", nil))
+	server.handleReport(recorder, signedReport(http.MethodGet, "/report?cmd=deploy"))
 
 	if recorder.Code != http.StatusNotFound {
 		t.Fatalf("status = %d, want 404", recorder.Code)
@@ -74,7 +93,7 @@ func TestReportEndpointRefusesUnknownCommands(t *testing.T) {
 func TestReportEndpointRequiresACommand(t *testing.T) {
 	server := reportServerFixture(t)
 	recorder := httptest.NewRecorder()
-	server.handleReport(recorder, httptest.NewRequest(http.MethodGet, "/report", nil))
+	server.handleReport(recorder, signedReport(http.MethodGet, "/report"))
 
 	if recorder.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400", recorder.Code)
@@ -84,7 +103,7 @@ func TestReportEndpointRequiresACommand(t *testing.T) {
 func TestReportEndpointRefusesWrites(t *testing.T) {
 	server := reportServerFixture(t)
 	recorder := httptest.NewRecorder()
-	server.handleReport(recorder, httptest.NewRequest(http.MethodPost, "/report?cmd=server", nil))
+	server.handleReport(recorder, signedReport(http.MethodPost, "/report?cmd=server"))
 
 	if recorder.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("status = %d, want 405", recorder.Code)

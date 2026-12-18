@@ -243,6 +243,14 @@ class _ProjectFormState extends State<_ProjectForm> {
   DateTime _startDate = DateTime.now();
   String? _coverPath;
   String? _coverName;
+  final _projectKey = newWriteKey();
+  String? _coverKey;
+  int? _coverPercent;
+
+  void _coverProgress(int value) {
+    if (mounted && _busy) setState(() => _coverPercent = value);
+  }
+
   bool _busy = false;
   String? _error;
 
@@ -460,7 +468,9 @@ class _ProjectFormState extends State<_ProjectForm> {
                 ),
               ),
               onPressed: _busy ? null : _save,
-              child: _busy
+              child: _busy && _coverPercent != null
+                  ? Text(_uploadLabel(_coverPercent))
+                  : _busy
                   ? const SizedBox(
                       width: 22,
                       height: 22,
@@ -497,6 +507,7 @@ class _ProjectFormState extends State<_ProjectForm> {
       setState(() {
         _coverPath = path;
         _coverName = selected.name;
+        _coverKey = newWriteKey();
         _error = null;
       });
     } catch (_) {
@@ -530,6 +541,7 @@ class _ProjectFormState extends State<_ProjectForm> {
     final budget = _editing ? widget.initial!.budgetAmount : 0.0;
     final currency = _editing ? widget.initial!.currency : 'KGS';
     setState(() {
+      _coverPercent = null;
       _busy = true;
       _error = null;
     });
@@ -551,6 +563,8 @@ class _ProjectFormState extends State<_ProjectForm> {
             final uploaded = await widget.fileRepository.upload(
               projectId: widget.initial!.id,
               kind: 'project_cover',
+              uploadKey: _coverKey,
+              onProgress: _coverProgress,
               filePath: coverPath,
               fileName: _coverName ?? 'project-cover.jpg',
             );
@@ -572,6 +586,7 @@ class _ProjectFormState extends State<_ProjectForm> {
         final coverPath = _coverPath;
         if (coverPath == null) {
           await widget.repository.createProject(
+            requestKey: _projectKey,
             name: name,
             address: _address.text.trim(),
             startDate: _apiDate(_startDate),
@@ -580,6 +595,8 @@ class _ProjectFormState extends State<_ProjectForm> {
           );
         } else {
           await widget.repository.createProjectWithCover(
+            requestKey: _projectKey,
+            onProgress: _coverProgress,
             name: name,
             address: _address.text.trim(),
             startDate: _apiDate(_startDate),

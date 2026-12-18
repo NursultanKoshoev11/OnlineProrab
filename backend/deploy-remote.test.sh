@@ -258,6 +258,11 @@ if [[ -z "$watchdog_up_line" || "$watchdog_up_line" -le "$api_up_line" ]]; then
 fi
 backup_line="$(grep -n 'sudo -n /usr/bin/systemctl start --wait onlineprorab-backup.service' "$docker_log" | head -n 1 | cut -d: -f1)"
 up_line="$(grep -n 'up --detach' "$docker_log" | head -n 1 | cut -d: -f1)"
+migration_line="$(grep -n 'run --rm --no-deps -T migrate' "$docker_log" | head -n 1 | cut -d: -f1)"
+if [[ -z "$migration_line" || "$migration_line" -le "$backup_line" || "$migration_line" -ge "$api_up_line" ]]; then
+  echo "migration must run after a verified backup and before replacing the API" >&2
+  exit 1
+fi
 if [[ -z "$backup_line" || "$backup_line" -ge "$up_line" ]]; then
   echo "successful deployment did not back up the database before starting the release" >&2
   exit 1

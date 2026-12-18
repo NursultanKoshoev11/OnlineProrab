@@ -33,9 +33,13 @@ class PushNotificationService {
   String? _installationId;
   bool _initialized = false;
   bool _initializing = false;
+  bool _sessionActive = false;
+  int _registrationGeneration = 0;
 
   Future<void> initializeForSession() async {
-    if (disabled || _initializing || kIsWeb) return;
+    if (disabled || kIsWeb) return;
+    _sessionActive = true;
+    if (_initializing) return;
     if (defaultTargetPlatform != TargetPlatform.android &&
         defaultTargetPlatform != TargetPlatform.iOS) {
       return;
@@ -122,6 +126,8 @@ class PushNotificationService {
   /// a shared site tablet kept receiving an account's notifications after that
   /// account had signed out.
   Future<void> unregisterForSession() async {
+    _sessionActive = false;
+    _registrationGeneration++;
     var installationId = _installationId?.trim() ?? '';
     if (installationId.isEmpty) {
       installationId = (await _loadStoredInstallationId())?.trim() ?? '';
@@ -205,7 +211,8 @@ class PushNotificationService {
 
   Future<void> _registerRegistration(String registrationId) async {
     final value = registrationId.trim();
-    if (value.isEmpty) return;
+    if (!_sessionActive || value.isEmpty) return;
+    final generation = ++_registrationGeneration;
     _installationId = value;
     // Remembered so signing out can unregister even when a later launch never
     // reaches the registration callback.
@@ -213,14 +220,25 @@ class PushNotificationService {
     final platform = defaultTargetPlatform == TargetPlatform.iOS
         ? 'ios'
         : 'android';
-    try {
-      await _apiClient.registerPushInstallationId(value, platform);
-    } catch (_) {
-      // The next authenticated session re-registers this FID.
+    // Firebase can register successfully while the API is briefly offline.
+    // A newer FID or sign-out invalidates pending attempts.
+    for (final delay in [0, 2, 8, 30]) {
+      if (delay > 0) await Future<void>.delayed(Duration(seconds: delay));
+      if (!_sessionActive || generation != _registrationGeneration) return;
+      try {
+        await _apiClient.registerPushInstallationId(value, platform);
+        return;
+      } catch (_) {
+        if (delay == 30) {
+          debugPrint('STROY push registration deferred ($platform)');
+        }
+      }
     }
   }
 
   Future<void> dispose() async {
+    _sessionActive = false;
+    _registrationGeneration++;
     await _registrationSubscription?.cancel();
     await _messageSubscription?.cancel();
     await _openedSubscription?.cancel();
