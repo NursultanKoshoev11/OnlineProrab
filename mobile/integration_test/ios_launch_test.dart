@@ -14,7 +14,7 @@ void main() {
   testWidgets(
     'the app starts on an iPhone and reaches a working login screen',
     (tester) async {
-      app.main();
+      await app.main();
 
       final submit = find.text('Получить код');
       final deadline = DateTime.now().add(const Duration(seconds: 45));

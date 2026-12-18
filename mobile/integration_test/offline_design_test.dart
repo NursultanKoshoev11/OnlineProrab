@@ -9,7 +9,7 @@ void main() {
   testWidgets('offline project, expenses, reports, team and archive flows', (
     tester,
   ) async {
-    app.main();
+    await app.main();
     await tester.pumpAndSettle();
     await binding.convertFlutterSurfaceToImage();
     await tester.pumpAndSettle();

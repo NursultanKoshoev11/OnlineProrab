@@ -43,7 +43,7 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets('server connected app flow', (tester) async {
-    app.main();
+    await app.main();
     await tester.pump(const Duration(milliseconds: 500));
     await waitFor(tester, find.text('Получить код'));
 
