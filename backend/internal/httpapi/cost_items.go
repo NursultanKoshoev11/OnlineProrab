@@ -176,19 +176,24 @@ func getCostItem(w http.ResponseWriter, r *http.Request, costItemID string) {
 		return
 	}
 
-	var item CostItemDTO
-	err := appState.DB.Pool.QueryRow(ctx, `
-		SELECT id::text, project_id::text, title, COALESCE(description, ''), category, amount::float8, currency,
-		       COALESCE(vendor, ''), COALESCE(receipt_file_id::text, ''),
-		       spent_at::text, created_at::text
-		FROM cost_items
-		WHERE id = $1 AND deleted_at IS NULL
-	`, costItemID).Scan(&item.ID, &item.ProjectID, &item.Title, &item.Description, &item.Category, &item.Amount, &item.Currency, &item.Vendor, &item.ReceiptFileID, &item.SpentAt, &item.CreatedAt)
+	item, err := findCostItem(ctx, appState.DB.Pool, costItemID, projectID)
 	if err != nil {
 		Error(w, http.StatusNotFound, "cost item not found")
 		return
 	}
 	JSON(w, http.StatusOK, item)
+}
+
+func findCostItem(ctx context.Context, db subscriptionQuerier, costItemID, projectID string) (CostItemDTO, error) {
+	var item CostItemDTO
+	err := db.QueryRow(ctx, `
+		SELECT id::text, project_id::text, title, COALESCE(description, ''), category, amount::float8, currency,
+		       COALESCE(vendor, ''), COALESCE(receipt_file_id::text, ''),
+		       spent_at::text, created_at::text
+		FROM cost_items
+		WHERE id = $1 AND project_id = $2 AND deleted_at IS NULL
+	`, costItemID, projectID).Scan(&item.ID, &item.ProjectID, &item.Title, &item.Description, &item.Category, &item.Amount, &item.Currency, &item.Vendor, &item.ReceiptFileID, &item.SpentAt, &item.CreatedAt)
+	return item, err
 }
 
 func createCostItem(w http.ResponseWriter, r *http.Request) {
@@ -218,8 +223,24 @@ func createCostItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	retry, ok := prepareWrite(w, r, "cost-items", req, nil)
+	if !ok {
+		return
+	}
+	tx, err := appState.DB.Pool.Begin(ctx)
+	if err != nil {
+		Error(w, http.StatusServiceUnavailable, "failed to start expense transaction")
+		return
+	}
+	defer tx.Rollback(ctx)
+	if retry.lockAndReplay(ctx, w, tx, func(db subscriptionQuerier, id string) (any, error) {
+		return findCostItem(ctx, db, id, req.ProjectID)
+	}) {
+		return
+	}
+
 	var item CostItemDTO
-	err := appState.DB.Pool.QueryRow(ctx, `
+	err = tx.QueryRow(ctx, `
 			INSERT INTO cost_items (project_id, created_by, title, description, category, amount, currency, vendor, receipt_file_id, spent_at)
 			VALUES ($1, $2, $3, NULLIF($4, ''), $5, $6, $7, NULLIF($8, ''), NULLIF($9, '')::uuid, $10)
 			RETURNING id::text, project_id::text, title, COALESCE(description, ''), category, amount::float8, currency,
@@ -231,10 +252,18 @@ func createCostItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	_, _ = appState.DB.Pool.Exec(ctx, `
+	if err := retry.save(ctx, tx, item.ID); err != nil {
+		Error(w, http.StatusInternalServerError, "failed to save expense status")
+		return
+	}
+	bestEffortTxExec(ctx, tx, "audit_log", `
 		INSERT INTO audit_logs (actor_id, project_id, action, entity_type, entity_id)
 		VALUES ($1, $2, 'create', 'cost_item', $3)
 	`, userID, req.ProjectID, item.ID)
+	if err := tx.Commit(ctx); err != nil {
+		Error(w, http.StatusInternalServerError, "failed to commit expense")
+		return
+	}
 
 	publishProjectEventForActor(req.ProjectID, "cost_item", item.ID, "created", userID)
 	JSON(w, http.StatusCreated, item)

@@ -175,6 +175,28 @@ func UploadFile(w http.ResponseWriter, r *http.Request) {
 	}
 	defer source.Close()
 
+	originalName := sanitizeOriginalName(header.Filename)
+	if originalName == "" {
+		Error(w, http.StatusBadRequest, "invalid file name")
+		return
+	}
+	retry, ok := prepareWrite(w, r, "files/upload", []string{projectID, kind, originalName}, source)
+	if !ok {
+		return
+	}
+	read := func(db subscriptionQuerier, id string) (any, error) {
+		var item FileDTO
+		err := db.QueryRow(ctx, `
+			SELECT id::text, project_id::text, kind, original_name, content_type, size_bytes, created_at::text
+			FROM files WHERE id=$1 AND project_id=$2 AND uploaded_by=$3 AND deleted_at IS NULL
+		`, id, projectID, userID).Scan(&item.ID, &item.ProjectID, &item.Kind, &item.OriginalName,
+			&item.ContentType, &item.SizeBytes, &item.CreatedAt)
+		return item, err
+	}
+	if retry.replay(ctx, w, appState.DB.Pool, read) {
+		return
+	}
+
 	// Cheap early rejection; the binding check runs under a lock once the real
 	// size of the stored file is known.
 	usedBytes, err := projectStorageUsedBytes(ctx, appState.DB.Pool, projectID)
@@ -184,12 +206,6 @@ func UploadFile(w http.ResponseWriter, r *http.Request) {
 	}
 	if usedBytes+header.Size > projectStorageQuotaBytes {
 		Error(w, http.StatusRequestEntityTooLarge, projectStorageFullMessage)
-		return
-	}
-
-	originalName := sanitizeOriginalName(header.Filename)
-	if originalName == "" {
-		Error(w, http.StatusBadRequest, "invalid file name")
 		return
 	}
 
@@ -217,6 +233,11 @@ func UploadFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(ctx)
+	// A concurrent request may have committed during storage I/O. The
+	// deferred cleanup removes the extra object in that case.
+	if retry.lockAndReplay(ctx, w, tx, read) {
+		return
+	}
 	if err := reserveProjectStorage(ctx, tx, projectID, stored.sizeBytes); err != nil {
 		if errors.Is(err, errProjectStorageFull) {
 			Error(w, http.StatusRequestEntityTooLarge, projectStorageFullMessage)
@@ -246,7 +267,15 @@ func UploadFile(w http.ResponseWriter, r *http.Request) {
 		Error(w, http.StatusInternalServerError, "failed to save uploaded file")
 		return
 	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := retry.save(ctx, tx, item.ID); err != nil {
+		Error(w, http.StatusInternalServerError, "failed to save upload status")
+		return
+	}
+	// A disconnected phone must not cancel an in-flight COMMIT and cause
+	// cleanup to remove an object that PostgreSQL already made visible.
+	commitCtx, commitCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer commitCancel()
+	if err := tx.Commit(commitCtx); err != nil {
 		Error(w, http.StatusInternalServerError, "failed to save uploaded file")
 		return
 	}

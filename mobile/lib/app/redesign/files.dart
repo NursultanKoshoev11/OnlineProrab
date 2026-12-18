@@ -13,6 +13,8 @@ class _FileUploadForm extends StatefulWidget {
 class _FileUploadFormState extends State<_FileUploadForm> {
   String _kind = 'receipt';
   PlatformFile? _selectedFile;
+  String? _uploadKey;
+  int? _percent;
   bool _busy = false;
   String? _error;
 
@@ -49,7 +51,11 @@ class _FileUploadFormState extends State<_FileUploadForm> {
             ],
             onChanged: _busy
                 ? null
-                : (value) => setState(() => _kind = value ?? 'document'),
+                : (value) => setState(() {
+                    final next = value ?? 'document';
+                    if (next != _kind) _uploadKey = null;
+                    _kind = next;
+                  }),
           ),
           const SizedBox(height: 14),
           OutlinedButton.icon(
@@ -85,7 +91,7 @@ class _FileUploadFormState extends State<_FileUploadForm> {
                     ),
                   )
                 : const Icon(Icons.cloud_upload_outlined),
-            label: Text(_busy ? 'Загрузка…' : 'Загрузить'),
+            label: Text(_busy ? _uploadLabel(_percent) : 'Загрузить'),
           ),
         ],
       ),
@@ -105,7 +111,10 @@ class _FileUploadFormState extends State<_FileUploadForm> {
         setState(() => _error = 'Выбранный файл недоступен.');
         return;
       }
-      setState(() => _selectedFile = file);
+      setState(() {
+        _selectedFile = file;
+        _uploadKey = null;
+      });
     } catch (_) {
       if (mounted) setState(() => _error = 'Не удалось выбрать файл.');
     }
@@ -120,6 +129,7 @@ class _FileUploadFormState extends State<_FileUploadForm> {
     }
     setState(() {
       _busy = true;
+      _percent = null;
       _error = null;
     });
     try {
@@ -128,6 +138,10 @@ class _FileUploadFormState extends State<_FileUploadForm> {
         kind: _kind,
         filePath: path,
         fileName: file.name,
+        uploadKey: _uploadKey ??= newWriteKey(),
+        onProgress: (value) {
+          if (mounted && _busy) setState(() => _percent = value);
+        },
       );
       if (mounted) Navigator.of(context).pop(uploaded);
     } catch (error) {

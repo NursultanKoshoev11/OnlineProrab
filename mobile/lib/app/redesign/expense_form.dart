@@ -22,6 +22,11 @@ class _CreateExpenseSheetState extends State<_CreateExpenseSheet> {
   final _description = TextEditingController();
   DateTime _spentAt = DateTime.now();
   _ReceiptFile? _receiptFile;
+  final _expenseKey = newWriteKey();
+  RemoteCostItem? _savedExpense;
+  String? _receiptKey;
+  String? _uploadedReceiptId;
+  int? _percent;
   bool _busy = false;
   String? _error;
 
@@ -63,7 +68,7 @@ class _CreateExpenseSheetState extends State<_CreateExpenseSheet> {
                   padding: const EdgeInsets.fromLTRB(24, 0, 24, 20),
                   children: [
                     Text(
-                      widget.initial == null
+                      widget.initial == null && _savedExpense == null
                           ? 'Добавить расход'
                           : 'Изменить расход',
                       style: const TextStyle(
@@ -183,7 +188,9 @@ class _CreateExpenseSheetState extends State<_CreateExpenseSheet> {
                       ),
                     FilledButton(
                       onPressed: _busy ? null : _save,
-                      child: _busy
+                      child: _busy && _percent != null
+                          ? Text(_uploadLabel(_percent))
+                          : _busy
                           ? const SizedBox(
                               width: 22,
                               height: 22,
@@ -193,7 +200,9 @@ class _CreateExpenseSheetState extends State<_CreateExpenseSheet> {
                               ),
                             )
                           : Text(
-                              widget.initial == null
+                              _savedExpense != null
+                                  ? 'Повторить сохранение чека'
+                                  : widget.initial == null
                                   ? 'Сохранить расход'
                                   : 'Сохранить изменения',
                             ),
@@ -290,7 +299,11 @@ class _CreateExpenseSheetState extends State<_CreateExpenseSheet> {
         _toast(context, 'Выбранный файл недоступен');
         return;
       }
-      setState(() => _receiptFile = file);
+      setState(() {
+        _receiptFile = file;
+        _receiptKey = newWriteKey();
+        _uploadedReceiptId = null;
+      });
     } catch (_) {
       if (mounted) _toast(context, 'Не удалось выбрать чек');
     }
@@ -305,61 +318,77 @@ class _CreateExpenseSheetState extends State<_CreateExpenseSheet> {
       setState(() => _error = 'Введите название и корректную сумму');
       return;
     }
-    if (_error != null) setState(() => _error = null);
-    setState(() => _busy = true);
+    if (_busy) return;
+    setState(() {
+      _error = null;
+      _percent = null;
+      _busy = true;
+    });
     try {
       final initial = widget.initial;
-      var item = initial == null
-          ? await widget.repository.create(
-              projectId: widget.projectId,
-              title: _title.text.trim(),
-              amount: amount,
-              description: _description.text.trim(),
-              spentAt: _apiDate(_spentAt),
-            )
-          : await widget.repository.update(
-              costItemId: initial.id,
-              title: _title.text.trim(),
-              amount: amount,
-              description: _description.text.trim(),
-              spentAt: _apiDate(_spentAt),
-              receiptFileId: initial.receiptFileId,
-            );
+      var item =
+          _savedExpense ??
+          (initial == null
+              ? await widget.repository.create(
+                  requestKey: _expenseKey,
+                  projectId: widget.projectId,
+                  title: _title.text.trim(),
+                  amount: amount,
+                  description: _description.text.trim(),
+                  spentAt: _apiDate(_spentAt),
+                )
+              : await widget.repository.update(
+                  costItemId: initial.id,
+                  title: _title.text.trim(),
+                  amount: amount,
+                  description: _description.text.trim(),
+                  spentAt: _apiDate(_spentAt),
+                  receiptFileId: initial.receiptFileId,
+                ));
       final receiptFile = _receiptFile;
       if (receiptFile != null) {
+        // A failed receipt upload must not create a second expense on retry.
+        _savedExpense = item;
         final path = receiptFile.path;
         if (path.isEmpty) {
           throw const ApiException(400, 'Выбранный чек недоступен');
         }
         try {
-          final uploaded = await widget.fileRepository.upload(
+          _uploadedReceiptId ??= (await widget.fileRepository.upload(
             projectId: widget.projectId,
             kind: 'receipt',
             filePath: path,
             fileName: receiptFile.name,
-          );
+            uploadKey: _receiptKey,
+            onProgress: (value) {
+              if (mounted && _busy) setState(() => _percent = value);
+            },
+          )).id;
+          if (_uploadedReceiptId!.isEmpty) {
+            _uploadedReceiptId = null;
+            throw const ApiException(500, 'Сервер не вернул файл чека');
+          }
           item = await widget.repository.update(
             costItemId: item.id,
-            title: item.title,
-            amount: item.amount,
-            description: item.description,
-            spentAt: item.spentAt,
-            receiptFileId: uploaded.id,
+            title: _title.text.trim(),
+            amount: amount,
+            description: _description.text.trim(),
+            spentAt: _apiDate(_spentAt),
+            receiptFileId: _uploadedReceiptId,
           );
         } catch (error) {
           if (mounted) {
-            _toast(
-              context,
-              'Расход сохранён, но чек не прикреплён: ${_errorText(error)}',
-            );
-            Navigator.of(context).pop(item);
+            setState(() {
+              _error =
+                  'Расход уже создан. Не удалось сохранить изменения с чеком. ${_errorText(error)}';
+            });
           }
           return;
         }
       }
       if (mounted) Navigator.of(context).pop(item);
     } catch (error) {
-      if (mounted) _toast(context, _errorText(error));
+      if (mounted) setState(() => _error = _errorText(error));
     } finally {
       if (mounted) setState(() => _busy = false);
     }

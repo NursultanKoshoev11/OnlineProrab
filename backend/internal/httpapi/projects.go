@@ -136,8 +136,17 @@ func getProject(w http.ResponseWriter, r *http.Request, projectID string) {
 		return
 	}
 
+	item, err := findProject(ctx, appState.DB.Pool, projectID, userID)
+	if err != nil {
+		Error(w, http.StatusNotFound, "project not found")
+		return
+	}
+	JSON(w, http.StatusOK, item)
+}
+
+func findProject(ctx context.Context, db subscriptionQuerier, projectID, userID string) (ProjectDTO, error) {
 	var item ProjectDTO
-	err := appState.DB.Pool.QueryRow(ctx, `
+	err := db.QueryRow(ctx, `
 		SELECT p.id::text, p.name, COALESCE(p.address, ''), p.budget_amount::float8,
 		       p.currency, p.status, pm.role,
 		       COALESCE((
@@ -157,11 +166,7 @@ func getProject(w http.ResponseWriter, r *http.Request, projectID string) {
 		WHERE p.id = $1 AND p.deleted_at IS NULL
 		  AND `+ownerSubscriptionCurrentSQL+`
 	`, projectID, userID).Scan(&item.ID, &item.Name, &item.Address, &item.BudgetAmount, &item.Currency, &item.Status, &item.Role, &item.CoverFileID, &item.StartDate, &item.CreatedAt)
-	if err != nil {
-		Error(w, http.StatusNotFound, "project not found")
-		return
-	}
-	JSON(w, http.StatusOK, item)
+	return item, err
 }
 
 func createProject(w http.ResponseWriter, r *http.Request) {
@@ -201,6 +206,12 @@ func createProject(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback(ctx)
 
+	retry, ok := prepareWrite(w, r, "projects", req, nil)
+	if !ok || retry.lockAndReplay(ctx, w, tx, func(db subscriptionQuerier, id string) (any, error) {
+		return findProject(ctx, db, id, userID)
+	}) {
+		return
+	}
 	if err := ensureProjectCreationAllowed(ctx, tx, userID); err != nil {
 		if status, message, ok := subscriptionHTTPError(err); ok {
 			Error(w, status, message)
@@ -236,7 +247,13 @@ func createProject(w http.ResponseWriter, r *http.Request) {
 		VALUES ($1, $2, 'create', 'project', $2)
 	`, userID, item.ID)
 
-	if err := tx.Commit(ctx); err != nil {
+	if err := retry.save(ctx, tx, item.ID); err != nil {
+		Error(w, http.StatusInternalServerError, "failed to save project status")
+		return
+	}
+	commitCtx, commitCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer commitCancel()
+	if err := tx.Commit(commitCtx); err != nil {
 		Error(w, http.StatusInternalServerError, "failed to commit project")
 		return
 	}
@@ -318,6 +335,12 @@ func CreateProjectWithCover(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback(ctx)
 
+	retry, ok := prepareWrite(w, r, "projects", []any{name, address, budgetAmount, currency, startDate, originalName}, source)
+	if !ok || retry.lockAndReplay(ctx, w, tx, func(db subscriptionQuerier, id string) (any, error) {
+		return findProject(ctx, db, id, userID)
+	}) {
+		return
+	}
 	if err := ensureProjectCreationAllowed(ctx, tx, userID); err != nil {
 		if status, message, ok := subscriptionHTTPError(err); ok {
 			Error(w, status, message)
@@ -395,7 +418,13 @@ func CreateProjectWithCover(w http.ResponseWriter, r *http.Request) {
 		VALUES ($1, $2, 'upload', 'file', $3, jsonb_build_object('kind', 'project_cover'))
 	`, userID, item.ID, item.CoverFileID)
 
-	if err := tx.Commit(ctx); err != nil {
+	if err := retry.save(ctx, tx, item.ID); err != nil {
+		Error(w, http.StatusInternalServerError, "failed to save project status")
+		return
+	}
+	commitCtx, commitCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer commitCancel()
+	if err := tx.Commit(commitCtx); err != nil {
 		Error(w, http.StatusInternalServerError, "failed to commit project")
 		return
 	}

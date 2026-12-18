@@ -292,8 +292,10 @@ class CostItemRepository {
     String currency = 'KGS',
     String vendor = '',
     String? receiptFileId,
+    String? requestKey,
   }) async {
     final data = await _apiClient.createCostItem(
+      requestKey: requestKey,
       projectId: projectId,
       title: title,
       amount: amount,
@@ -473,8 +475,12 @@ class ProjectFileRepository {
     required String kind,
     required String filePath,
     required String fileName,
+    String? uploadKey,
+    void Function(int)? onProgress,
   }) async {
     final data = await _apiClient.uploadProjectFile(
+      uploadKey: uploadKey,
+      onProgress: onProgress,
       projectId: projectId,
       kind: kind,
       filePath: filePath,

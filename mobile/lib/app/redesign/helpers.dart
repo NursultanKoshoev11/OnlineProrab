@@ -1,5 +1,11 @@
 part of '../online_prorab_redesign.dart';
 
+String _uploadLabel(int? percent) => switch (percent) {
+  null => 'Загрузка…',
+  100 => 'Сохранение…',
+  _ => 'Загрузка $percent %',
+};
+
 String _normalizePhone(String value) => value.replaceAll(RegExp(r'\D'), '');
 
 // ignore: unused_element

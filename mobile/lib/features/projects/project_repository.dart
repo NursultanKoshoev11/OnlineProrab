@@ -72,10 +72,12 @@ class ProjectRepository {
     required String startDate,
     double budgetAmount = 0,
     String currency = 'KGS',
+    String? requestKey,
   }) async {
     final data = await _apiClient.createProject(
       name,
       address,
+      requestKey: requestKey,
       startDate: startDate,
       budgetAmount: budgetAmount,
       currency: currency,
@@ -91,8 +93,12 @@ class ProjectRepository {
     required String fileName,
     double budgetAmount = 0,
     String currency = 'KGS',
+    void Function(int)? onProgress,
+    String? requestKey,
   }) async {
     final data = await _apiClient.createProjectWithCover(
+      requestKey: requestKey,
+      onProgress: onProgress,
       name: name,
       address: address,
       startDate: startDate,

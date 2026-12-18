@@ -78,11 +78,26 @@ func TestPruneAuthHistoryDeletesExpiredRowsAcrossBatches(t *testing.T) {
 		t.Fatalf("seed expired SMS codes: %v", err)
 	}
 
+	if _, err := db.Pool.Exec(ctx, `
+		INSERT INTO idempotency_keys (route, expires_at) VALUES
+		('files/upload', now() - interval '1 hour'),
+		('files/upload', now() + interval '1 hour'),
+		('unrelated', now() - interval '1 hour')
+	`); err != nil {
+		t.Fatal(err)
+	}
 	if err := pruneAuthHistory(ctx); err != nil {
 		t.Fatalf("prune expired login records: %v", err)
 	}
 
 	var attempts, codes int
+	var keys, expired int
+	if err := db.Pool.QueryRow(ctx, `
+		SELECT count(*), count(*) FILTER (WHERE route='files/upload' AND expires_at < now())
+		FROM idempotency_keys
+	`).Scan(&keys, &expired); err != nil || keys != 2 || expired != 0 {
+		t.Fatalf("unexpected retry keys after cleanup: %d, expired %d, err %v", keys, expired, err)
+	}
 	if err := db.Pool.QueryRow(ctx, `SELECT COUNT(*) FROM auth_attempts`).Scan(&attempts); err != nil {
 		t.Fatalf("count SMS attempts after pruning: %v", err)
 	}
@@ -197,6 +212,11 @@ func openSMSAuthTestDB(t *testing.T) *database.DB {
 			ON expense_ai_search_attempts(user_id, created_at DESC);
 		CREATE INDEX idx_test_expense_ai_search_attempts_created
 			ON expense_ai_search_attempts(created_at);
+		CREATE TABLE idempotency_keys (
+			id BIGSERIAL PRIMARY KEY,
+			route TEXT NOT NULL,
+			expires_at TIMESTAMPTZ NOT NULL
+		);
 		-- The retention pruner also trims the audit log.
 		CREATE TABLE audit_logs (
 			id BIGSERIAL PRIMARY KEY,
