@@ -106,6 +106,11 @@ func RequestSMSCode(w http.ResponseWriter, r *http.Request) {
 
 	reviewPhone := isReviewPhone(req.Phone)
 	stagingTestPhone := isStagingTestPhone(req.Phone)
+	if appState.SMSSender == nil && !reviewPhone && !stagingTestPhone && !developmentSMSFallbackEnabled() {
+		// A disabled provider must not leave a valid code in the database.
+		Error(w, http.StatusServiceUnavailable, "SMS service is unavailable")
+		return
+	}
 	providerDelivery := appState.SMSSender != nil && !reviewPhone && !stagingTestPhone
 	if providerDelivery {
 		if rejection := smsDeliveryRejection(req.Phone); rejection != "" {
@@ -157,10 +162,6 @@ func RequestSMSCode(w http.ResponseWriter, r *http.Request) {
 			Error(w, http.StatusBadGateway, "failed to deliver login code")
 			return
 		}
-	} else if !reviewPhone && !stagingTestPhone && !developmentSMSFallbackEnabled() {
-		cleanupSMSCode(codeID)
-		Error(w, http.StatusServiceUnavailable, "SMS service is unavailable")
-		return
 	}
 
 	invalidateOlderSMSCodes(req.Phone, codeID)
