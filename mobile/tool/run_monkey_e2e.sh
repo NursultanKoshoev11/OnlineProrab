@@ -18,6 +18,28 @@ base_seed="${MONKEY_SEED:-$(( ${GITHUB_RUN_NUMBER:-1} * 100 ))}"
 phones=("+996700000001" "+996700000002" "+996700000011" "+996700000012")
 mkdir -p "$out"
 
+# Random input can switch on airplane mode in quick settings. Restore the
+# emulator before login, while leaving each round free to exercise offline use.
+# Never reset network settings or inject random input on a physical phone.
+if [[ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" != 1 && "$(adb shell getprop ro.boot.qemu | tr -d '\r')" != 1 ]]; then
+  echo "::error title=Monkey setup::expected a single Android emulator"
+  exit 1
+fi
+
+restore_network() {
+  adb shell cmd connectivity airplane-mode disable >/dev/null || return 1
+  adb shell svc wifi enable >/dev/null || return 1
+  adb shell svc data enable >/dev/null || return 1
+  for _ in {1..30}; do
+    if [[ "$(adb shell settings get global airplane_mode_on | tr -d '\r')" == 0 ]] &&
+        adb shell ip route get 10.0.2.2 2>/dev/null | grep -q ' dev '; then
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+
 installed=0
 for attempt in 1 2 3 4 5 6; do
   if adb shell cmd package list packages >/dev/null 2>&1 && adb install -r "$apk_path"; then
@@ -51,7 +73,15 @@ for phone in "${phones[@]}"; do
 
   # Random input from the previous round may have pulled down the
   # notification shade or quick settings; close them so login sees STROY.
+  adb shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
+  adb shell wm dismiss-keyguard >/dev/null 2>&1 || true
   adb shell cmd statusbar collapse >/dev/null 2>&1 || true
+  if ! restore_network; then
+    echo "::error title=Monkey round $round::emulator has no route to the test API"
+    problems=$((problems + 1))
+    echo "::endgroup::"
+    continue
+  fi
   adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null 2>&1 || true
 
   if ! timeout --signal=TERM --kill-after=30s 600s maestro test \
@@ -72,7 +102,12 @@ for phone in "${phones[@]}"; do
     --pct-syskeys 0 --pct-appswitch 0 --pct-anyevent 0 \
     --ignore-crashes --ignore-timeouts --ignore-security-exceptions \
     -v "$events" >"$prefix-monkey.txt" 2>&1
-  echo "monkey exit code: $?" >>"$prefix-monkey.txt"
+  monkey_exit=$?
+  echo "monkey exit code: $monkey_exit" >>"$prefix-monkey.txt"
+  if [[ "$monkey_exit" != 0 ]] || ! grep -Eq "^Events injected: $events[[:space:]]*$" "$prefix-monkey.txt"; then
+    echo "::error title=Monkey round $round::random input did not complete $events events (exit $monkey_exit)"
+    problems=$((problems + 1))
+  fi
   adb exec-out screencap -p >"$prefix-end.png" 2>/dev/null || true
   adb logcat -d >"$prefix-logcat.txt" 2>/dev/null || true
 
